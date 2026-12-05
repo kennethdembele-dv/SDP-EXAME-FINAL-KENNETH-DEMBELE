@@ -20,10 +20,10 @@ try {
         $estilo.ParagraphFormat.SpaceAfter = 1
         $estilo.ParagraphFormat.LineSpacingRule = 0
     }
-    $doc.TablesOfContents.Item(1).Update()
+    $doc.Repaginate()
     $doc.Fields.Update() | Out-Null
     $doc.Repaginate()
-    $doc.TablesOfContents.Item(1).UpdatePageNumbers()
+    $doc.Fields.Update() | Out-Null
     $doc.Save()
     $doc.ExportAsFixedFormat($Pdf, 17)
     "paginas: " + $doc.ComputeStatistics(2)

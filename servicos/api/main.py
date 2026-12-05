@@ -245,7 +245,7 @@ def consultar_parceiro(tid: uuid.UUID, u: tokens.Utilizador = Depends(utilizador
 
 
 # ---------------------------------------------------------------- relatorios no DFS
-NOME_RELATORIO = re.compile(r"^(EU|US)-\d{4}_\d{8}T\d{6}Z_api-[12]\.csv$")
+NOME_RELATORIO = re.compile(r"(EU|US)-\d{4}_\d{8}T\d{6}Z(?:_[0-9a-f]{32})?_api-[12]\.csv")
 
 
 class PedidoExtracto(BaseModel):
@@ -264,7 +264,8 @@ def gerar_extracto(p: PedidoExtracto, u: tokens.Utilizador = Depends(utilizador_
     w.writerow(["data", "tipo", "montante", "saldo_apos", "contraparte", "transferencia_id"])
     for m in movs:
         w.writerow([m["data"], m["tipo"], m["montante"], m["saldo_apos"], m["contraparte"], m["transferencia_id"]])
-    nome = f"{p.conta}_{assinatura.agora_utc()[:19].replace('-', '').replace(':', '')}Z_{INSTANCIA}.csv"
+    instante = assinatura.agora_utc()[:19].replace("-", "").replace(":", "")
+    nome = f"{p.conta}_{instante}Z_{uuid.uuid4().hex}_{INSTANCIA}.csv"
     try:
         auditoria._escrever_atomico(config.DFS / "relatorios" / nome, texto.getvalue().encode())
     except OSError as e:
@@ -285,7 +286,7 @@ def listar_relatorios(u: tokens.Utilizador = Depends(utilizador_actual)):
 
 @app.get("/api/v1/relatorios/{nome}", tags=["dfs"], response_class=PlainTextResponse)
 def ler_relatorio(nome: str, u: tokens.Utilizador = Depends(utilizador_actual)):
-    if not NOME_RELATORIO.match(nome):           # impede caminhos como ../../etc/passwd
+    if not NOME_RELATORIO.fullmatch(nome):
         raise HTTPException(422, "nome de relatorio invalido")
     conta_autorizada(nome[:7], u)
     try:

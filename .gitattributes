@@ -4,3 +4,4 @@
 *.pdf binary
 *.docx binary
 *.p12 binary
+evidencias/windows-20261205/*.csv -text whitespace=cr-at-eol

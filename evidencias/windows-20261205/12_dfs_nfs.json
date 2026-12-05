@@ -1,0 +1,68 @@
+{
+  "cenario": 12,
+  "titulo": "Escrita e leitura dos ficheiros partilhados (NFS)",
+  "passou": true,
+  "passos": [
+    "`22:27:26` api-1: POST /api/v1/relatorios/extracto (EU-1001)",
+    "`22:27:26` api-2: GET /api/v1/relatorios/EU-1001_20261205T202726Z_17a086ff1faf47599eebf2e7f9617b46_api-1.csv",
+    "`22:27:28` Dois pedidos simultaneos de extracto da mesma conta pela api-1",
+    "`22:27:30` api-2 le os extractos em paralelo e valida o CSV completo",
+    "`22:27:32` Falha do DFS: docker compose stop nfs; nova transferencia",
+    "`22:27:47` docker compose start nfs; esperar que os eventos sejam publicados"
+  ],
+  "verificacoes": [
+    [
+      "os tres servicos montam 127.0.0.1:/dfs em /mnt/dfs por nfs4",
+      true
+    ],
+    [
+      "escrito por api-1 e lido por api-2 (transparencia de localizacao)",
+      true
+    ],
+    [
+      "o ficheiro esta no disco do servidor NFS",
+      true
+    ],
+    [
+      "os dois pedidos simultaneos pela api-1 criam nomes distintos",
+      true
+    ],
+    [
+      "a api-2 le os dois CSV completos e iguais",
+      true
+    ],
+    [
+      "eventos escritos por servicos diferentes (api-1 e coordenador) no mesmo DFS",
+      true
+    ],
+    [
+      "cada evento tem id da transferencia, data UTC, servico e resultado",
+      true
+    ],
+    [
+      "nenhum ficheiro incompleto (.tmp) no DFS",
+      true
+    ],
+    [
+      "com o NFS em baixo a transferencia conclui (HTTP 201)",
+      true
+    ],
+    [
+      "eventos guardados na pasta de espera local do coordenador (8)",
+      true
+    ],
+    [
+      "os eventos foram publicados no DFS depois de o NFS voltar",
+      true
+    ]
+  ],
+  "dados": {},
+  "blocos": {
+    "Montagens de /mnt/dfs (/proc/mounts)": "api-1: :/dfs /mnt/dfs nfs4 rw,relatime,vers=4.0,rsize=1048576,wsize=1048576,namlen=255,soft,fatal_neterrors=none,proto=tcp,timeo=50,retrans=2,sec=sys,clientaddr=127.0.0.1,local_lock=none,addr=127.0.0.1 0 0\napi-2: :/dfs /mnt/dfs nfs4 rw,relatime,vers=4.0,rsize=1048576,wsize=1048576,namlen=255,soft,fatal_neterrors=none,proto=tcp,timeo=50,retrans=2,sec=sys,clientaddr=127.0.0.1,local_lock=none,addr=127.0.0.1 0 0\ncoordenador: :/dfs /mnt/dfs nfs4 rw,relatime,vers=4.0,rsize=1048576,wsize=1048576,namlen=255,soft,fatal_neterrors=none,proto=tcp,timeo=50,retrans=2,sec=sys,clientaddr=127.0.0.1,local_lock=none,addr=127.0.0.1 0 0",
+    "Relatorio escrito por api-1 e lido por api-2": "{'nome': 'EU-1001_20261205T202726Z_17a086ff1faf47599eebf2e7f9617b46_api-1.csv', 'caminho_dfs': '/mnt/dfs/relatorios/EU-1001_20261205T202726Z_17a086ff1faf47599eebf2e7f9617b46_api-1.csv', 'escrito_por': 'api-1', 'movimentos': 1}\n\nlido por api-2:\nconta,titular,saldo_actual,gerado_por\nEU-1001,ana,4999.00,api-1\n\ndata,tipo,montante,saldo_apos,contraparte,transferencia_id\n2026-12-05T20:27:19.572243+00:00,DEBITO,1.00,4999.00,US-2001,92efdd0b-f848-456d-b4d5-0fd40d29c011\n\n\nNo disco do servidor NFS:\ntotal 4\n-rw-r--r-- 1 root root 227 Dec  5 20:27 EU-1001_20261205T202726Z_17a086ff1faf47599eebf2e7f9617b46_api-1.csv",
+    "Resultado de gravacao e leitura concorrentes": "{\n  \"escritas\": [\n    201,\n    201\n  ],\n  \"nomes\": [\n    \"EU-1001_20261205T202729Z_3b79063e64bc4a55b73cf985bbda2fac_api-1.csv\",\n    \"EU-1001_20261205T202729Z_03c33318400449318f92a43febcef962_api-1.csv\"\n  ],\n  \"leituras\": [\n    200,\n    200\n  ],\n  \"lido_por\": [\n    \"api-2\",\n    \"api-2\"\n  ],\n  \"csv\": [\n    \"conta,titular,saldo_actual,gerado_por\\nEU-1001,ana,4999.00,api-1\\n\\ndata,tipo,montante,saldo_apos,contraparte,transferencia_id\\n2026-12-05T20:27:19.572243+00:00,DEBITO,1.00,4999.00,US-2001,92efdd0b-f848-456d-b4d5-0fd40d29c011\\n\",\n    \"conta,titular,saldo_actual,gerado_por\\nEU-1001,ana,4999.00,api-1\\n\\ndata,tipo,montante,saldo_apos,contraparte,transferencia_id\\n2026-12-05T20:27:19.572243+00:00,DEBITO,1.00,4999.00,US-2001,92efdd0b-f848-456d-b4d5-0fd40d29c011\\n\"\n  ],\n  \"sha256_http\": [\n    \"f098e9802a5777252c9f300bb93da8407a000e30603f3bb9f7a6447cd64b4d14\",\n    \"f098e9802a5777252c9f300bb93da8407a000e30603f3bb9f7a6447cd64b4d14\"\n  ]\n}",
+    "Auditoria da transferencia do cenario 1, lida por api-2": "2026-12-05T20:27:19.441+00:00  coordenador  INICIADA               REGISTADA  (2026-12-05/20261205T202719441835Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_INICIADA_8c9cc5.json)\n2026-12-05T20:27:19.768+00:00  coordenador  PREPARADO              europa: PREPARE TRANSACTION 'gs-92efdd0b-f848-456d-b4d5-0fd4  (2026-12-05/20261205T202719768590Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_PREPARADO_528634.json)\n2026-12-05T20:27:20.220+00:00  coordenador  PREPARADO              america: PREPARE TRANSACTION 'gs-92efdd0b-f848-456d-b4d5-0fd  (2026-12-05/20261205T202720220857Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_PREPARADO_732b37.json)\n2026-12-05T20:27:20.444+00:00  coordenador  DECISAO_COMMIT         COMMIT  (2026-12-05/20261205T202720444066Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_DECISAO_COMMIT_47e6e5.json)\n2026-12-05T20:27:20.925+00:00  coordenador  CONFIRMADO             europa: COMMIT PREPARED 'gs-92efdd0b-f848-456d-b4d5-0fd40d29  (2026-12-05/20261205T202720925789Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_CONFIRMADO_ad7bda.json)\n2026-12-05T20:27:20.996+00:00  coordenador  CONFIRMADO             america: COMMIT PREPARED 'gs-92efdd0b-f848-456d-b4d5-0fd40d2  (2026-12-05/20261205T202720996436Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_CONFIRMADO_005e66.json)\n2026-12-05T20:27:21.276+00:00  coordenador  CONCLUIDA              decisao aplicada em todos os participantes  (2026-12-05/20261205T202721276030Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_CONCLUIDA_abd9e8.json)\n2026-12-05T20:27:21.934+00:00  api-1        ORDEM_ENVIADA          CONCLUIDA  (2026-12-05/20261205T202721934351Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_api-1_ORDEM_ENVIADA_7d8bdf.json)\n2026-12-05T20:27:25.474+00:00  coordenador  PARCEIRO_CONFIRMOU     referencia BP-000001 (HTTP 201)  (2026-12-05/20261205T202725474147Z_92efdd0b-f848-456d-b4d5-0fd40d29c011_coordenador_PARCEIRO_CONFIRMOU_47d7e8.json)",
+    "Ficheiros de auditoria no servidor NFS (um ficheiro por evento)": "ficheiros: 9\ntemporarios: 0\napi-1: 1\napi-2: 0\ncoordenador: 8",
+    "Eventos da transferencia feita com o NFS em baixo, ja no DFS": "20261205T202734816993Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_INICIADA_947a18.json\n20261205T202735569829Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_PREPARADO_7eecc4.json\n20261205T202736844611Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_PREPARADO_311c75.json\n20261205T202738717058Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_DECISAO_COMMIT_393ddb.json\n20261205T202739841318Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_CONFIRMADO_194505.json\n20261205T202740247950Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_CONFIRMADO_eb3d79.json\n20261205T202741476992Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_CONCLUIDA_420f0a.json\n20261205T202741957968Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_api-1_ORDEM_ENVIADA_98a01e.json\n20261205T202743178808Z_c58361b4-b9d2-4ffc-bf39-c15b9095e023_coordenador_PARCEIRO_CONFIRMOU_277b31.json"
+  }
+}

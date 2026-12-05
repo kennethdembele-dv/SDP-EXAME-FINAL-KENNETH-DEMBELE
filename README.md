@@ -3,7 +3,7 @@
 Plataforma financeira distribuida (prototipo) para a Global Scale Corporation.
 Exame pratico de Sistemas Distribuidos e Paralelos, ISUTC, LECC. Kenneth Dembele.
 
-Repositorio: <https://github.com/kennethdembele-dv/SDP-EXAME-FINAL-KENNETH-DEMBELE>  
+Repositorio de origem: <https://github.com/kennethdembele-dv/SDP-EXAME-FINAL-KENNETH-DEMBELE>
 Relatorio tecnico: [PDF](docs/Relatorio_Tecnico_Global-Scale.pdf) e [Word](docs/Relatorio_Tecnico_Global-Scale.docx)
 
 O sistema faz transferencias de dinheiro entre contas guardadas em nos de base de dados diferentes
@@ -51,8 +51,8 @@ Diagrama detalhado, redes e modelo de dados: [docs/ARQUITECTURA.md](docs/ARQUITE
 
 - Docker Desktop (Windows) ou Docker Engine (Linux) com Docker Compose v2.20 ou mais recente.
   Testado com Docker Desktop 4.99 (backend Hyper-V, VM com 2 GB e 2 CPUs), Docker 29.9.3 e Compose v5.7.0.
-- Python 3.12 no anfitriao, para gerar os certificados e correr os testes:
-  `pip install cryptography==50.0.2 httpx==0.28.1 PyJWT==2.15.1 pytest==9.2.0`
+- Python 3.12 no anfitrião, para gerar os certificados e correr os testes:
+  `python -m pip install -r servicos/requisitos.txt pytest==9.2.0`
 - Cerca de 1,5 GB de RAM livre para os contentores (todos tem limite de memoria).
 
 ## Instalacao e arranque (um computador)
@@ -146,7 +146,7 @@ que falta aplica-la num no que nao respondeu; a recuperacao conclui-a sozinha.
 ## Testes
 
 ```sh
-python -m pytest testes/unitarios -q    # sem Docker: dinheiro, assinaturas, JWT, scrypt, XML (30 testes)
+python -m pytest testes/unitarios -q    # sem Docker, inclui a regressao de extractos concorrentes
 python testes/cenarios.py               # com o sistema a correr: cenarios 0 a 12 com evidencias
 python testes/cenarios.py 6 7           # so alguns cenarios
 python testes/ensaio_distribuido.py     # ensaio dos ficheiros de dois PCs num so PC (ver docs/DOIS_COMPUTADORES.md)
@@ -214,9 +214,20 @@ docker compose exec db-coordenador psql -U postgres -p 5435 -d globalscale \
 
 ## Dois computadores
 
+A demonstração desta revisão usa a simulação com dois nós regionais em Docker num anfitrião.
+O registo original da simulação com dois projectos está em [evidencias/13_ensaio_dois_pcs.md](evidencias/13_ensaio_dois_pcs.md).
+
 O enunciado pede contas em nos fisicamente diferentes. Os ficheiros `distribuido/pc-a.yml` (Europa,
 coordenador, autenticacao, api-1, NFS) e `distribuido/pc-b.yml` (America, api-2, banco parceiro)
 distribuem os servicos por dois PCs. Instrucoes completas: [docs/DOIS_COMPUTADORES.md](docs/DOIS_COMPUTADORES.md).
+
+## Armazenamento cifrado
+
+O projecto inclui uma configuração para guardar PostgreSQL, os dados do banco parceiro,
+a exportação NFS e a fila de auditoria numa montagem LUKS. O guia
+[ARMAZENAMENTO_CIFRADO.md](docs/ARMAZENAMENTO_CIFRADO.md) explica a activação, a verificação dos volumes
+e os passos da demonstração. O ensaio da revisão está descrito em
+[evidencias/REVISAO.md](evidencias/REVISAO.md).
 
 ## Decisoes
 
@@ -255,7 +266,7 @@ nfs/           servidor NFS-Ganesha
 seguranca/     gerar_materiais.py (CA, certificados, chaves; nada disto vai para o Git)
 distribuido/   pc-a.yml, pc-b.yml, enderecos.env.example
 scripts/       cliente.py, exportar_openapi.py
-testes/        unitarios/ (pytest), cenarios.py (12 cenarios com evidencias)
+testes/        unitarios/ (pytest), cenarios.py (13 cenarios com evidencias)
 evidencias/    resultados reais dos testes
 docs/          arquitectura, dois computadores, roteiro da defesa, guia de estudo, openapi/, relatorio (Word e PDF)
 ```

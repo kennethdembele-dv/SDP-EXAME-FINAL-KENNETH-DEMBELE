@@ -13,7 +13,10 @@ independente da API, e no fim verifica-se em todo o sistema:
 """
 import base64
 import concurrent.futures as cf
+import csv
 import datetime as dt
+import io
+import hashlib
 import json
 import subprocess
 import sys
@@ -135,9 +138,9 @@ def esperar(condicao, timeout=60, intervalo=1.0, descricao="condicao"):
     raise TimeoutError(f"tempo esgotado a esperar: {descricao}")
 
 
-def esperar_saudavel(servico: str, timeout=120):
+def esperar_saudavel(servico: str, timeout=120, executar=compose):
     def ok():
-        return '"Health":"healthy"' in compose("ps", "--format", "json", servico).replace(" ", "")
+        return '"Health":"healthy"' in executar("ps", "--format", "json", servico).replace(" ", "")
     esperar(ok, timeout, 2, f"{servico} saudavel")
 
 
@@ -929,29 +932,62 @@ def c11_java():
     return ev
 
 
-def c12_dfs():
+def c12_dfs(servidor_nfs="172.30.2.40", executar=compose):
     ev = Evidencia(12, "dfs_nfs", "Escrita e leitura dos ficheiros partilhados (NFS)",
                    "api-1 escreve um relatorio no NFS e api-2 le-o; os eventos de auditoria de varios servicos "
                    "ficam no mesmo DFS; com o NFS em baixo os eventos ficam em espera e sao publicados depois.",
                    "Com dois PCs, o servidor NFS esta no PC A e o api-2 do PC B monta-o pela rede.")
     montagens = []
     for s in ("api-1", "api-2", "coordenador"):
-        montagens.append(f"{s}: " + compose("exec", "-T", s, "sh", "-c", "grep ' /mnt/dfs ' /proc/mounts"))
+        montagens.append(f"{s}: " + executar("exec", "-T", s, "sh", "-c", "grep ' /mnt/dfs ' /proc/mounts"))
     ev.bloco("Montagens de /mnt/dfs (/proc/mounts)", "\n".join(montagens))
-    ev.verificar("os tres servicos montam /mnt/dfs por nfs4 a partir de 172.30.2.40",
-                 all(" nfs4 " in m and "172.30.2.40" in m for m in montagens))
+    ev.verificar(f"os tres servicos montam {servidor_nfs}:/dfs em /mnt/dfs por nfs4",
+                 all(":/dfs /mnt/dfs nfs4 " in m and f"addr={servidor_nfs}" in m.split()[4].split(",")
+                     for m in montagens))
     ana1, ana2 = cliente("ana", [API1]), cliente("ana", [API2])
     ev.passo("api-1: POST /api/v1/relatorios/extracto (EU-1001)")
     r = ana1.pedido("POST", "/api/v1/relatorios/extracto", json={"conta": "EU-1001"})
     nome = r.json()["nome"]
     ev.passo(f"api-2: GET /api/v1/relatorios/{nome}")
     lido = ana2.pedido("GET", f"/api/v1/relatorios/{nome}")
-    no_servidor = compose("exec", "-T", "nfs", "ls", "-l", "/exports/dfs/relatorios")
+    no_servidor = executar("exec", "-T", "nfs", "ls", "-l", "/exports/dfs/relatorios")
     ev.bloco("Relatorio escrito por api-1 e lido por api-2", f"{r.json()}\n\nlido por {lido.headers.get('X-Lido-Por')}:\n"
              + lido.text[:600] + f"\n\nNo disco do servidor NFS:\n{no_servidor}")
     ev.verificar("escrito por api-1 e lido por api-2 (transparencia de localizacao)",
                  r.json()["escrito_por"] == "api-1" and lido.headers.get("X-Lido-Por") == "api-2" and "EU-1001" in lido.text)
     ev.verificar("o ficheiro esta no disco do servidor NFS", nome in no_servidor)
+    ev.passo("Dois pedidos simultaneos de extracto da mesma conta pela api-1")
+    escritores = [cliente("ana", [API1]) for _ in range(2)]
+    barreira = threading.Barrier(len(escritores))
+
+    def escrever(escritor):
+        barreira.wait(timeout=10)
+        return escritor.pedido("POST", "/api/v1/relatorios/extracto", json={"conta": "EU-1001"})
+
+    with cf.ThreadPoolExecutor(max_workers=len(escritores)) as executor:
+        gravados = list(executor.map(escrever, escritores))
+        nomes = [resposta.json().get("nome") for resposta in gravados if resposta.status_code == 201]
+        ev.verificar("os dois pedidos simultaneos pela api-1 criam nomes distintos",
+                     len(nomes) == 2 and len(set(nomes)) == 2)
+        ev.passo("api-2 le os extractos em paralelo e valida o CSV completo")
+        leitores = [cliente("ana", [API2]) for _ in nomes]
+        leituras = list(executor.map(
+            lambda leitor, nome: leitor.pedido("GET", f"/api/v1/relatorios/{nome}"), leitores, nomes,
+        ))
+    ev.bloco("Resultado de gravacao e leitura concorrentes", {
+        "escritas": [resposta.status_code for resposta in gravados],
+        "nomes": nomes,
+        "leituras": [resposta.status_code for resposta in leituras],
+        "lido_por": [resposta.headers.get("X-Lido-Por") for resposta in leituras],
+        "csv": [resposta.text for resposta in leituras],
+        "sha256_http": [hashlib.sha256(resposta.content).hexdigest() for resposta in leituras],
+    })
+    tabelas = [list(csv.reader(io.StringIO(resposta.text))) for resposta in leituras]
+    ev.verificar("a api-2 le os dois CSV completos e iguais",
+                 len(tabelas) == 2 and tabelas[0] == tabelas[1]
+                 and len(tabelas[0]) >= 4 and tabelas[0][1][0:1] == ["EU-1001"]
+                 and all(resposta.status_code == 200 and resposta.headers.get("X-Lido-Por") == "api-2"
+                         for resposta in leituras))
     if "tid_c01" in CONTEXTO:
         aud = ana2.pedido("GET", f"/api/v1/transferencias/{CONTEXTO['tid_c01']}/auditoria").json()
         ev.bloco("Auditoria da transferencia do cenario 1, lida por api-2",
@@ -961,7 +997,7 @@ def c12_dfs():
                      {"api-1", "coordenador"} <= {e["servico"] for e in aud["eventos"]})
         ev.verificar("cada evento tem id da transferencia, data UTC, servico e resultado",
                      all({"transferencia_id", "data_utc", "servico", "resultado"} <= set(e) for e in aud["eventos"]))
-    contagem = compose("exec", "-T", "nfs", "sh", "-c",
+    contagem = executar("exec", "-T", "nfs", "sh", "-c",
                        "echo ficheiros: $(find /exports/dfs/auditoria -name '*.json' | wc -l); "
                        "echo temporarios: $(find /exports/dfs/auditoria -name '.*.tmp' | wc -l); "
                        "for s in api-1 api-2 coordenador; do echo $s: $(find /exports/dfs/auditoria -name \"*_${s}_*\" | wc -l); done")
@@ -969,19 +1005,19 @@ def c12_dfs():
     ev.verificar("nenhum ficheiro incompleto (.tmp) no DFS", "temporarios: 0" in contagem)
 
     ev.passo("Falha do DFS: docker compose stop nfs; nova transferencia")
-    compose("stop", "nfs")
+    executar("stop", "nfs")
     r2 = ana1.transferir("EU-1001", "US-2002", "3.00")
     tid2 = r2.json()["id"]
     time.sleep(3)
-    espera = compose("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l")
+    espera = executar("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l")
     ev.verificar("com o NFS em baixo a transferencia conclui (HTTP 201)", r2.status_code == 201)
     ev.verificar(f"eventos guardados na pasta de espera local do coordenador ({espera})", int(espera.split()[-1]) > 0)
     ev.passo("docker compose start nfs; esperar que os eventos sejam publicados")
-    compose("start", "nfs")
-    esperar_saudavel("nfs")
-    esperar(lambda: compose("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l").split()[-1] == "0",
+    executar("start", "nfs")
+    esperar_saudavel("nfs", executar=executar)
+    esperar(lambda: executar("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l").split()[-1] == "0",
             120, 3, "pasta de espera vazia")
-    publicados = compose("exec", "-T", "nfs", "sh", "-c", f"ls /exports/dfs/auditoria/*/ | grep {tid2}")
+    publicados = executar("exec", "-T", "nfs", "sh", "-c", f"ls /exports/dfs/auditoria/*/ | grep {tid2}")
     ev.bloco("Eventos da transferencia feita com o NFS em baixo, ja no DFS", publicados)
     ev.verificar("os eventos foram publicados no DFS depois de o NFS voltar", "coordenador_CONCLUIDA" in publicados)
     return ev

@@ -11,7 +11,7 @@
 #   interna 172.30.2.0/24 - bases de dados, coordenador, banco parceiro e NFS (nao publicados,
 #                           excepto o coordenador e o banco parceiro em 127.0.0.1 para os testes)
 # Cada servico e encontrado pelo nome (DNS interno do Docker): db-europa, coordenador, ...
-# Todas as ligacoes sao TLS: HTTPS entre servicos Web e sslmode=verify-full para o PostgreSQL.
+# Os servicos Web usam HTTPS, o PostgreSQL usa TLS verify-full e o DFS usa NFSv4.
 
 name: global-scale
 
