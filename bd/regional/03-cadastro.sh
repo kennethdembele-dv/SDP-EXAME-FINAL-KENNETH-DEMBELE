@@ -10,6 +10,7 @@ SELECT 'CREATE ROLE gs_cadastro LOGIN' WHERE NOT EXISTS (
     SELECT FROM pg_roles WHERE rolname = 'gs_cadastro'
 ) \gexec
 ALTER ROLE gs_cadastro PASSWORD :'senha';
+ALTER ROLE gs_cadastro SET log_parameter_max_length = 0;
 
 CREATE SEQUENCE IF NOT EXISTS public.contas_cadastro_seq MINVALUE 3000 MAXVALUE 9999 NO CYCLE;
 

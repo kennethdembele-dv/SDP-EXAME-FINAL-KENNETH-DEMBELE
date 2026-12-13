@@ -10,5 +10,5 @@ __pycache__/
 docs/relatorio/~$*
 distribuido/enderecos.env
 .construir/
-evidencias/.contexto.json
+evidencias/**/.contexto.json
 docs/relatorio/.construir/

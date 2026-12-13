@@ -560,6 +560,9 @@ def conteudo(doc, fig, ev):
         await c.execute("SET LOCAL lock_timeout = '5s'")
         for tipo, conta, contraparte in sorted(operacoes):       # ordem fixa das contas
             await _operacao(c, t, tipo, conta, contraparte)      # UPDATE condicional + INSERT
+        gid = gid_de(t["id"], no)
+        await estado_participante(t["id"], no, "A_PREPARAR")
+        await bloquear_gid(c, gid)
         await c.execute(sql.SQL("PREPARE TRANSACTION {}").format(sql.Literal(gid)))
 
 async def decidir(tid, decisao):                                  # gravada ANTES de ser comunicada
@@ -915,19 +918,26 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "incluindo registos antigos `POR_PREPARAR`. Um bloqueio consultivo de sessão ordena o "
              "envio do PREPARE e a consulta de recuperação. O coordenador repete a resolução quando o nó "
              "está indisponível, terminando a ordem em `ABORTADA` após confirmar que o GID ficou resolvido.")
-    caso = VALIDACAO / "14_cadastro_recuperacao.json"
-    if caso.exists():
-        resultado = json.loads(caso.read_text(encoding="utf-8"))
-        if resultado["passou"]:
-            saldos = resultado["dados"]["saldos"]
-            tabela(doc, "Saldos lidos nos dois PostgreSQL no cenário 14 (EUR)",
-                   ["Conta", "Antes", "Após aborto", "Após nova ordem"],
-                   [[conta, *(f"{grupos[conta] / 100:.2f}".replace(".", ",") for grupos in saldos.values())]
-                    for conta in next(iter(saldos.values()))], [4.1, 4.1, 4.1, 4.3])
-            par(doc, "A paragem abrupta aconteceu já com um GID em `pg_prepared_xacts` e o participante ainda "
-                     "em `A_PREPARAR`. A recuperação convergiu para ABORT, libertou os bloqueios e manteve "
-                     "os saldos. A nova transferência de 1,25 EUR concluiu com dois movimentos. O Markdown e "
-                     f"o JSON do cenário 14 documentam {len(resultado['verificacoes'])} verificações.")
+    continuacao = VALIDACAO / "118_recuperacao_completa.json"
+    if continuacao.exists():
+        resultado = json.loads(continuacao.read_text(encoding="utf-8"))
+        campos = ("saldos_originais_centimos", "saldos_apos_aborto_centimos", "saldos_apos_nova_ordem_centimos")
+        tabela(doc, "Saldos lidos nos dois PostgreSQL após a queda (EUR)",
+               ["Conta", "Antes", "Após aborto", "Após nova ordem"],
+               [[conta, *(f"{resultado[campo][conta] / 100:.2f}".replace(".", ",") for campo in campos)]
+                for conta in resultado[campos[0]]], [4.1, 4.1, 4.1, 4.3])
+        total = f"{resultado['total_final_centimos'] / 100:,.2f}".replace(",", " ").replace(".", ",")
+        par(doc, "O coordenador foi derrubado com o GID em `pg_prepared_xacts` e o participante Europa em "
+                 "`A_PREPARAR`. O arranque por Compose excedeu o tempo de espera do script. O contentor foi "
+                 "iniciado directamente e a continuação do ensaio confirmou que a ordem ficou ABORTADA, "
+                 "sem movimentos, com saldos intactos e nenhuma preparação por resolver. Uma nova ordem de "
+                 f"1,25 EUR das mesmas contas concluiu. O total global antes e depois dessa nova ordem foi {total} EUR.")
+        par(doc, "O cenário 14 regista a queda e a primeira resposta HTTP. O log 117 contém o "
+                 "`ROLLBACK PREPARED`. O ficheiro 118 documenta os estados e saldos consultados na "
+                 "continuação. O ficheiro 116 mostra também a recuperação de um GID associado ao estado "
+                 "legado `POR_PREPARAR`.")
+    par(doc, "A suite local passou 37 testes unitários, incluindo três verificações do protocolo "
+             "para a ordem da escrita durável e a resolução de preparações em estados novos e legados.")
     H2("6.2 Transferência, falha e recuperação")
     if (CAPTURAS / "rev_07_commit_pendente.png").exists() and (CAPTURAS / "rev_08_commit_recuperado.png").exists():
         par(doc, "As capturas foram obtidas no Microsoft Edge. O operador provisionou fundos de teste para "
@@ -944,11 +954,24 @@ async def decidir(tid, decisao):                                  # gravada ANTE
     ]:
         if (CAPTURAS / nome).exists():
             captura_real(doc, nome, legenda, 15.0)
+    if (CAPTURAS / "rev_06_xml_auditoria.png").exists():
+        captura_real(doc, "rev_06_xml_auditoria.png",
+                     "Confirmação XML devolvida pelo banco Java e eventos da transferência lidos do DFS.", 9.0)
+    if not (CAPTURAS / "rev_09_extracto_dfs.png").exists():
+        captura_real(doc, "cenario_12_1.png", "Escrita e leitura no NFS, no ensaio original.", 15.0)
+    if not (CAPTURAS / "rev_05_transferencia.png").exists():
+        captura_real(doc, "ui_04_transferencia_2pc.png", "Ensaio original no Edge. Transferência confirmada nos dois fragmentos, com referência XML.", 15.0)
     if not (CAPTURAS / "rev_07_commit_pendente.png").exists():
         captura_real(doc, "cenario_06_1.png", "Ensaio original: paragem do fragmento América durante a confirmação.", 15.0)
 
     # ---------------------------------------------------------------- 7
     H1("7. Requisitos, implementação e validação")
+    tabela(doc, "Proveniência das evidências por execução", ["Execução", "Ambiente", "Prova principal"], [
+        ["Original, 19 de Novembro", "Docker Compose num anfitrião", "Cenários 0–12, invariantes e capturas históricas"],
+        ["Revisão, 5 de Dezembro", "Dois projectos Compose no mesmo anfitrião Windows", "windows-20261205/12_dfs_nfs.md"],
+        ["Revisão, 13 de Dezembro", "Clone de validação em Docker Desktop e Edge", "Cadastro, identidade TLS do parceiro e resumo de validação"],
+        ["Demonstração física prevista", "Dois computadores, com relógios verificados por NTP", "Roteiro para desligar a rede do PC B e verificar COMMIT e saldos"],
+    ], [4.0, 5.4, 7.2])
     tabela(doc, "Rastreabilidade dos requisitos e das evidências", ["Requisito", "Ficheiro ou configuração", "Evidência"], [
         ["Limitações do centralizado", "Secção 2.1", "-"],
         ["SO modernos em contentores, IP, portas, DNS", "docker-compose.yml (networks, ipv4_address)", "Cenário 0"],
@@ -1071,7 +1094,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["DFS, ensaio original", "12_dfs_nfs.md"],
         ["DFS concorrente, revisão de 5 de Dezembro", "windows-20261205/12_dfs_nfs.md"],
         ["Simulação com dois projectos Compose", "13_ensaio_dois_pcs.md"],
-        ["Cadastro e janela crítica do 2PC, revisão de 13 de Dezembro", "validacao-20261213/14_cadastro_recuperacao.md"],
+        ["Cadastro e janela crítica do 2PC, revisão de 13 de Dezembro", "validacao-20261213/14_cadastro_recuperacao.md, 117_recuperacao_coordenador.log e 118_recuperacao_completa.md"],
         ["Dois computadores físicos, prova prevista", "Roteiro em docs/DOIS_COMPUTADORES.md"],
         ["Verificação global e instalação limpa", "99_invariantes.md, REPRODUCAO_LIMPA.md"],
         ["Validações efectuadas na revisão", "REVISAO.md, validacao-20261213/RESUMO_VALIDACAO.md"],

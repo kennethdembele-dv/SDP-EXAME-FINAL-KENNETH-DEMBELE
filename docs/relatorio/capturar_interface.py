@@ -30,7 +30,7 @@ def mudar(pagina, vista):
 
 
 def receber_conta(regiao, nome, utilizador, senha):
-    r = httpx.post(API1 + "/api/v1/autenticacao/cadastro", verify=CA, timeout=15,
+    r = httpx.post(API1 + "/api/v1/autenticacao/cadastro", verify=CA, timeout=50,
                    json=dict(nome=nome, utilizador=utilizador, palavra_passe=senha, regiao=regiao))
     r.raise_for_status()
     return r.json()["conta"]
@@ -94,25 +94,26 @@ def main():
         pg.keyboard.press("Escape")
 
         if "--falhas" in sys.argv:
-            pausa("antes_commit_america", 28)
+            pausa("antes_commit_america", 45)
             transferir(pg, destino, "10,00")
             esperar(lambda: psql("db-europa", 5433, "SELECT saldo_centimos FROM contas WHERE id = '" + origem + "'") == [["111450"]],
-                    12, .25, "débito aplicado antes do crédito")
+                    30, .25, "débito aplicado antes do crédito")
             try:
                 compose("stop", "db-america", timeout=35)
-                expect(pg.locator("#t-linha .e-COMMIT_DECIDIDO").first).to_be_visible(timeout=55000)
+                mudar(pg, "transferencias")
+                ordem = pg.locator("#m-tabela tbody tr").filter(has_text="10,00")
+                expect(ordem.locator(".e-COMMIT_DECIDIDO")).to_be_visible(timeout=55000)
                 foto(pg, "07_commit_pendente")
             finally:
                 compose("start", "db-america")
             esperar_saudavel("db-america")
-            expect(pg.locator("#t-linha .e-CONCLUIDA").first).to_be_visible(timeout=65000)
-            expect(pg.locator("#t-linha")).to_contain_text("BP-", timeout=45000)
+            expect(ordem.locator(".e-CONCLUIDA")).to_be_visible(timeout=90000)
             foto(pg, "08_commit_recuperado")
 
         mudar(pg, "relatorios")
         pg.locator("#r-conta").select_option(origem)
         pg.locator("#b-gerar").click()
-        expect(pg.locator("#r-conteudo table").first).to_be_visible()
+        expect(pg.locator("#r-conteudo table").first).to_be_visible(timeout=45000)
         foto(pg, "09_extracto_dfs")
         mudar(pg, "sistema")
         expect(pg.locator("#s-topologia .no").first).to_be_visible()

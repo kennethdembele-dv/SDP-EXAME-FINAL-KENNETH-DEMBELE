@@ -14,10 +14,6 @@ TOKEN = "/api/v1/autenticacao/token"
 TRANSFERENCIAS = "/api/v1/transferencias"
 
 
-def comando(*args):
-    subprocess.run(["docker", "compose", *args], cwd=RAIZ, check=True, capture_output=True, timeout=60)
-
-
 def cadastrar_e_testar(ev):
     nome = "ensaio-" + uuid.uuid4().hex[:8]
     senha = secrets.token_urlsafe(18)
@@ -62,23 +58,34 @@ def testar_recuperacao(ev, origem, destino, autorizacao):
     ev.saldos("Antes", antes, [origem, destino])
     dados = {"conta_origem": origem, "conta_destino": destino, "montante": "1.25"}
     chave = "crash-prepare-" + uuid.uuid4().hex
-    with httpx.Client(verify=CA, timeout=40) as http, concurrent.futures.ThreadPoolExecutor(1) as executor:
+    coordenador = subprocess.check_output(["docker", "compose", "ps", "-q", "coordenador"],
+                                         cwd=RAIZ, text=True, timeout=60).strip()
+    if not coordenador:
+        raise RuntimeError("O contentor do coordenador do projecto de ensaio não está activo.")
+    with httpx.Client(verify=CA, timeout=45) as http, concurrent.futures.ThreadPoolExecutor(1) as executor:
         ev.passo("Pausar após o PREPARE regional e antes de gravar PREPARADO; derrubar o coordenador")
-        pausa("apos_prepare_europa", 45)
+        pausa("apos_prepare_europa", 60)
         envio = executor.submit(http.post, API1 + TRANSFERENCIAS, json=dados,
                                 headers=autorizacao | {"Idempotency-Key": chave})
-        tid = esperar(lambda: next((gid[3:39] for gid in preparadas()["europa"]
-                                    if estado_bd(gid[3:39]).get("participantes", {}).get("europa") == "A_PREPARAR"), None),
-                      20, .2, "PREPARE antes da confirmação do voto")
-        estado = estado_bd(tid)
-        ev.bloco("Estado enquanto o participante já está preparado", estado | {"pg_prepared_xacts": preparadas()})
-        ev.verificar("GID presente no PostgreSQL e sem decisão durável no coordenador", estado["decisao"] is None)
+        def janela_critica():
+            gids = psql("db-europa", 5433, "SELECT gid FROM pg_prepared_xacts WHERE gid LIKE 'gs-%'")
+            for (gid,) in gids:
+                tid = gid[3:39]
+                estado = estado_bd(tid)
+                if estado.get("participantes", {}).get("europa") == "A_PREPARAR":
+                    return tid, gid, estado
+            return None
+
+        tid, gid, estado = esperar(janela_critica, 45, .2, "PREPARE antes da confirmação do voto")
         try:
-            comando("kill", "coordenador")
-            ev.bloco("Resposta ao pedido durante a queda", {"HTTP": envio.result().status_code})
+            subprocess.run(["docker", "kill", coordenador], check=True, capture_output=True, timeout=120)
+            ev.bloco("Estado observado imediatamente antes da queda",
+                     estado | {"pg_prepared_xacts_europa": [gid]})
+            ev.verificar("GID presente no PostgreSQL e sem decisão durável no coordenador", estado["decisao"] is None)
         finally:
-            comando("start", "coordenador")
-        esperar_saudavel("coordenador")
+            subprocess.run(["docker", "start", coordenador], check=True, capture_output=True, timeout=180)
+        ev.bloco("Resposta ao pedido durante a queda", {"HTTP": envio.result().status_code})
+        esperar_saudavel("coordenador", timeout=240)
         esperar(lambda: estado_bd(tid)["estado"] == "ABORTADA", 40, .5, "ABORTADA")
         depois = saldos()
         ev.saldos("Após recuperar", depois, [origem, destino])

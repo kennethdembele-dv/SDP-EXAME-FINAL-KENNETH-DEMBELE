@@ -30,7 +30,10 @@ docker compose exec db-america psql -U postgres -p 5434 -d globalscale -tAc "SEL
 
 Abrir <https://localhost:8001/> e usar **Criar conta**. Mostrar o identificador regional,
 a conta EUR com saldo zero e o login na API. Para a demonstração de transferências abaixo,
-entrar como `ana` após carregar os dados fictícios do ensaio. Manter visiveis o **Estado do sistema** (cada `docker compose
+entrar como `ana` após carregar os dados fictícios do ensaio. Para demonstrar dois
+clientes novos, cadastre um por região, transfira fundos fictícios da conta de `ana`
+para o novo cliente europeu e, após entrar como esse cliente, transfira para o novo
+cliente americano. Registe o saldo dos dois clientes e a referência do parceiro. Manter visiveis o **Estado do sistema** (cada `docker compose
 stop` fica vermelho em menos de 3 s) e o **Monitor 2PC** (as transferencias pendentes passam a CONCLUIDA quando o no
 volta). Todas as demonstracoes abaixo podem ser feitas pela vista **Transferir**, que mostra as fases do 2PC.
 

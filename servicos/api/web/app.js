@@ -208,7 +208,7 @@ function irPara(nome) {
   E("b-menu").setAttribute("aria-expanded", "false");
   clearInterval(temporizadores.monitor);
   clearInterval(temporizadores.sistema);
-  VISTAS[nome][1]();
+  Promise.resolve(VISTAS[nome][1]()).catch((e) => aviso(e.message));
 }
 
 // ------------------------------------------------------------------ painel
@@ -320,13 +320,18 @@ async function enviarTransferencia(repetir = false) {
       E("b-repetir").disabled = false;
       if (repetir) aviso(t.repetido ? "Mesma chave: a API devolveu a transferência existente (não duplicou)." : "Pedido repetido.");
       acompanhar(t.id);
-      obterContas().then(prepararTransferir);
+      obterContas().then(prepararTransferir).catch((e) => aviso(e.message));
+    } else if (r.status === 504) {
+      E("b-repetir").disabled = false;
+      E("t-linha").textContent = "A resposta do coordenador ainda não chegou. Consulte o Monitor 2PC ou repita com a mesma chave.";
     } else {
       E("t-erro").textContent = mensagemErro(r);
-      E("t-linha").innerHTML = `<div class="vazio">Pedido recusado antes do 2PC: ${esc(mensagemErro(r))}</div>`;
+      E("t-linha").textContent = "A API devolveu um erro ao processar a ordem.";
     }
   } catch (e) {
+    E("b-repetir").disabled = false;
     E("t-erro").textContent = e.message;
+    E("t-linha").textContent = "Consulte o Monitor 2PC ou repita com a mesma chave.";
   } finally {
     botao.disabled = false;
     botao.textContent = "Transferir";
