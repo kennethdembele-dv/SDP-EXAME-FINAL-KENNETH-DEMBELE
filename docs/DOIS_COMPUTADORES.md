@@ -69,27 +69,40 @@ por isso a verificacao TLS do nome do servidor continua a funcionar.
 
 ```sh
 # No PC A: os contentores locais (nao ha db-america aqui)
-docker compose -p gs-pc-a -f distribuido/pc-a.yml ps
+docker compose -p gs-pc-a -f distribuido/pc-a.yml --env-file .env --env-file distribuido/enderecos.env ps
 
 # No PC A: o coordenador resolve db-america para o IP do PC B
-docker compose -p gs-pc-a -f distribuido/pc-a.yml exec coordenador getent hosts db-america
+docker compose -p gs-pc-a -f distribuido/pc-a.yml --env-file .env --env-file distribuido/enderecos.env exec coordenador getent hosts db-america
 
 # No PC B: o servidor PostgreSQL ve as ligacoes TLS que vem do PC A (client_addr = IP do PC A)
-docker compose -p gs-pc-b -f distribuido/pc-b.yml exec db-america psql -U postgres -p 5434 -d globalscale \
+docker compose -p gs-pc-b -f distribuido/pc-b.yml --env-file .env --env-file distribuido/enderecos.env exec db-america psql -U postgres -p 5434 -d globalscale \
   -c "SELECT a.client_addr, a.usename, s.ssl, s.version FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid) WHERE a.client_addr IS NOT NULL"
 
-# Transferencia Europa (PC A) -> America (PC B), a partir de qualquer PC
-GS_APIS=https://<IP_PC_A>:8001,https://<IP_PC_B>:8002 GS_AUTH=https://<IP_PC_A>:8000 \
-  python scripts/cliente.py -u ana -p Ana#2026 transferir EU-1001 US-2001 50.00
-
-# No PC B: o PREPARE e o COMMIT PREPARED chegaram ao no America
-docker compose -p gs-pc-b -f distribuido/pc-b.yml logs db-america | grep PREPARE
+# No PC B: verificar os comandos 2PC recebidos
+docker compose -p gs-pc-b -f distribuido/pc-b.yml --env-file .env --env-file distribuido/enderecos.env logs db-america
 ```
 
-Para o cliente aceitar `https://<IP>:8001`, os certificados tem de incluir o IP, ou entao acrescenta-se
-ao ficheiro hosts do computador do cliente `192.168.1.10 api-1 auth` e `192.168.1.20 api-2`, e usa-se
-`GS_APIS=https://api-1:8001,https://api-2:8002 GS_AUTH=https://auth:8000`. A segunda opcao nao obriga a
-gerar certificados novos e e a recomendada.
+No ficheiro hosts da máquina do cliente, use os IP reais nas entradas
+`192.168.1.10 api-1 auth` e `192.168.1.20 api-2`. Os certificados incluem estes nomes.
+Para usar a interface Web, abra `https://api-1:8001/` e confie na CA em ambas as instâncias.
+As origens Web configuráveis são `ORIGEM_API_A` e `ORIGEM_API_B` em
+`distribuido/enderecos.env`. Devem corresponder aos nomes certificados e conter só esquema,
+nome e porta.
+
+No terminal PowerShell da defesa, use os dois endereços para o cliente CLI:
+
+```powershell
+$env:GS_APIS = 'https://api-1:8001,https://api-2:8002'
+$env:GS_AUTH = 'https://auth:8000'
+python scripts/cliente.py -u cliente.eu -p '<palavra-passe-do-ensaio>' transferir EU-3000 US-3000 50.00
+```
+
+Substitua os números pelos das contas registadas e use uma conta de origem financiada pelo
+operador do laboratório. Em cada anfitrião, registe a hora UTC e a fonte de sincronização
+antes da transferência. Em Windows use `ipconfig`, `w32tm /query /source`,
+`w32tm /query /status` e `(Get-Date).ToUniversalTime().ToString('o')`. Em Linux use
+`ip -4 addr`, `timedatectl status`, `chronyc tracking` (quando usar Chrony) e `date -u`.
+Guarde os registos de cada PC com a etiqueta A ou B.
 
 **Falha de rede real:** durante uma transferencia, desligar o cabo ou o Wi-Fi do PC B produz o mesmo
 efeito que `docker compose stop db-america` nos cenarios 5 e 6: a transferencia fica ABORTADA (se o
@@ -103,7 +116,7 @@ voltar.
 | 1 Transferencia Europa → America | Contentores diferentes no mesmo PC | Nos em maquinas diferentes (prova fisica) |
 | 5 Falha durante a preparacao | `docker compose stop db-america` | Desligar a rede do PC B |
 | 6 Falha durante a confirmacao | `docker compose stop db-america` | Desligar a rede do PC B durante a pausa |
-| 8 Queda da API | Parar api-1 | Desligar o PC A da rede do cliente: o cliente usa api-2 no PC B |
+| 8 Queda da API | Parar api-1 | Parar só api-1: o restante PC A continua a prestar auth, coordenador e NFS |
 | 12 DFS | Varios contentores montam o NFS | api-2 no PC B monta o NFS do PC A pela rede |
 
 Os cenarios automaticos (`testes/cenarios.py`) correm na configuracao de um PC. Com dois PCs os

@@ -1,139 +1,135 @@
-"""Percorre a interface Web num Microsoft Edge real (Playwright) e grava capturas de ecra para o relatorio.
+"""Recolhe capturas e verifica a interface em Chromium (Edge), com serviços Docker activos.
 
-    python docs/relatorio/capturar_interface.py            # vistas normais
-    python docs/relatorio/capturar_interface.py --falhas   # tambem a demonstracao de falha (para e arranca db-america)
-
-As imagens ficam em docs/relatorio/capturas/ui_*.png. Erros de JavaScript fazem o script terminar com erro.
-O Edge do laboratorio nao conhece a CA do projecto, por isso esta janela ignora o aviso do certificado.
+Por omissão usa as portas do Compose local. GS_APIS e GS_COORD permitem escolher
+o ambiente. --falhas suspende temporariamente o fragmento americano.
 """
 import os
-import subprocess
+import secrets
 import sys
-import time
+import uuid
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+import httpx
+from playwright.sync_api import expect, sync_playwright
 
 RAIZ = Path(__file__).resolve().parents[2]
-CAPTURAS = Path(__file__).resolve().parent / "capturas"
-URL = "https://localhost:8001/"
-DOCKER = r"D:\Docker\Programa\resources\bin\docker.exe"
-erros: list[str] = []
+CAPTURAS = Path(os.environ.get("GS_CAPTURAS", Path(__file__).with_name("capturas")))
+sys.path.insert(0, str(RAIZ / "testes"))
+from cenarios import API1, CA, compose, esperar, esperar_saudavel, pausa, psql
 
 
-def compose(*args):
-    subprocess.run([DOCKER, "compose", *args], cwd=RAIZ, capture_output=True, timeout=300)
+def foto(pagina, nome):
+    destino = CAPTURAS / f"rev_{nome}.png"
+    pagina.screenshot(path=str(destino), animations="disabled")
+    print(destino.name, flush=True)
 
 
-def foto(pagina, nome, pagina_inteira=False):
-    time.sleep(0.8)
-    destino = CAPTURAS / f"ui_{nome}.png"
-    pagina.screenshot(path=str(destino), full_page=pagina_inteira)
-    print("  ", destino.name)
+def mudar(pagina, vista):
+    pagina.locator(f"#menu a[data-vista={vista}]").click()
+    expect(pagina.locator(f"#v-{vista}")).to_be_visible()
+
+
+def receber_conta(regiao, nome, utilizador, senha):
+    r = httpx.post(API1 + "/api/v1/autenticacao/cadastro", verify=CA, timeout=15,
+                   json=dict(nome=nome, utilizador=utilizador, palavra_passe=senha, regiao=regiao))
+    r.raise_for_status()
+    return r.json()["conta"]
+
+
+def transferir(pagina, conta, montante):
+    mudar(pagina, "transferir")
+    pagina.locator("#t-destino").fill(conta)
+    pagina.locator("#t-montante").fill(montante)
+    pagina.locator("#b-nova-chave").click()
+    pagina.locator("#b-transferir").click()
 
 
 def main():
     CAPTURAS.mkdir(parents=True, exist_ok=True)
+    erros = []
+    sufixo = uuid.uuid4().hex[:5]
+    utilizador = "mariana-" + sufixo
+    senha = secrets.token_urlsafe(18)
+    destino = receber_conta("US", "Lucas Pereira", "lucas-" + sufixo, senha)
     with sync_playwright() as p:
-        navegador = p.chromium.launch(channel="msedge", headless=False, args=["--start-maximized"])
-        ctx = navegador.new_context(ignore_https_errors=True, viewport={"width": 1440, "height": 1000}, device_scale_factor=2,
-                                    locale="pt-PT")
-        pg = ctx.new_page()
-        pg.on("pageerror", lambda e: erros.append(f"pageerror: {e}"))
-        # Respostas HTTP de erro esperadas (por exemplo 422 do saldo insuficiente) nao sao erros de JavaScript.
-        pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text
-              and erros.append(f"console: {m.text}"))
-
-        pg.goto(URL)
-        pg.wait_for_selector("#entrada:not([hidden])")
+        navegador = p.chromium.launch(channel=os.environ.get("GS_NAVEGADOR", "msedge"))
+        contexto = navegador.new_context(ignore_https_errors=True, viewport={"width": 1360, "height": 900},
+                                         device_scale_factor=1, locale="pt-PT", timezone_id="Africa/Maputo")
+        pg = contexto.new_page()
+        pg.on("pageerror", lambda erro: erros.append(str(erro)))
+        pg.goto(API1 + "/")
+        expect(pg.locator("#form-entrada")).to_be_visible()
         foto(pg, "01_entrada")
-        pg.click("text=ana")                                    # botao de demonstracao
-        pg.wait_for_selector("#app:not([hidden])")
-        pg.wait_for_function("document.getElementById('k-saldo').textContent.includes('€')")
-        pg.wait_for_timeout(2500)
-        foto(pg, "02_painel")
+        pg.locator("#b-cadastro").click()
+        pg.locator("#cad-nome").fill("Mariana Costa")
+        pg.locator("#cad-utilizador").fill(utilizador)
+        foto(pg, "02_cadastro")
+        pg.locator("#cad-senha").fill(senha)
+        with pg.expect_response(lambda r: r.url.endswith("/autenticacao/cadastro") and r.request.method == "POST") as resposta:
+            pg.locator("#cad-submit").click()
+        assert resposta.value.status == 201, resposta.value.status
+        origem = resposta.value.json()["conta"]
+        expect(pg.locator("#e-cadastrado")).to_contain_text(origem)
+        foto(pg, "03_cadastro_confirmado")
+        expect(pg.locator("#e-utilizador")).to_have_value(utilizador + ".eu")
+        pg.locator("#e-senha").fill(senha)
+        pg.locator("#e-submit").click()
+        expect(pg.locator("#p-contas")).to_contain_text(origem, timeout=20000)
+        expect(pg.locator("#k-saldo")).to_contain_text("0,00")
+        foto(pg, "04_painel")
+        # O cadastro abre com saldo zero. O operador de laboratório provisiona fundos para a demonstração.
+        psql("db-europa", 5433, f"UPDATE contas SET saldo_centimos=125000 WHERE id='{origem}'")
+        pg.reload()
+        expect(pg.locator("#k-saldo")).to_contain_text("250,00", timeout=20000)
 
-        pg.click("#menu a[data-vista=contas]")
-        pg.wait_for_selector(".cartao-conta")
-        pg.wait_for_timeout(1500)
-        foto(pg, "03_contas")
-
-        pg.click("#menu a[data-vista=transferir]")
-        pg.select_option("#t-origem", "EU-1001")
-        pg.fill("#t-destino", "US-2001")
-        pg.fill("#t-montante", "250,00")
-        pg.click("#b-transferir")
-        pg.wait_for_selector("#t-linha .resumo-transf")
-        pg.wait_for_function("document.querySelector('#t-linha').textContent.includes('BP-')", timeout=30000)
-        foto(pg, "04_transferencia_2pc")
-
-        pg.click("#b-repetir")                                  # mesma chave: idempotencia
-        pg.wait_for_selector("text=repetido (idempotência)")
-        foto(pg, "05_idempotencia")
-
-        pg.wait_for_selector("#aviso", state="hidden", timeout=10000)
-        pg.click("#t-linha [data-detalhe]")
-        pg.wait_for_selector("#gaveta:not([hidden]) #g-b-parceiro")
-        pg.click("#g-b-parceiro")
-        pg.wait_for_selector("#g-parceiro pre")
-        pg.click("#g-b-auditoria")
-        pg.wait_for_selector("#g-auditoria table")
-        pg.wait_for_timeout(800)
-        pg.locator(".gaveta-painel").screenshot(path=str(CAPTURAS / "ui_06_detalhe_xml_auditoria.png"))
-        print("   ui_06_detalhe_xml_auditoria.png")
+        transferir(pg, destino, "125,50")
+        expect(pg.locator("#t-linha")).to_contain_text("BP-", timeout=40000)
+        foto(pg, "05_transferencia")
+        pg.locator("#t-linha [data-detalhe]").click()
+        pg.locator("#g-b-parceiro").click()
+        expect(pg.locator("#g-parceiro pre")).to_be_visible()
+        pg.locator("#g-b-auditoria").click()
+        expect(pg.locator("#g-auditoria table")).to_be_visible()
+        pg.locator(".gaveta-painel").screenshot(path=str(CAPTURAS / "rev_06_xml_auditoria.png"), animations="disabled")
         pg.keyboard.press("Escape")
 
-        pg.select_option("#t-origem", "EU-1001")
-        pg.fill("#t-destino", "US-2002")
-        pg.fill("#t-montante", "999999")
-        pg.click("#b-nova-chave")
-        pg.click("#b-transferir")
-        pg.wait_for_selector("#t-linha .e-ABORTADA")
-        foto(pg, "07_saldo_insuficiente")
+        if "--falhas" in sys.argv:
+            pausa("antes_commit_america", 28)
+            transferir(pg, destino, "10,00")
+            esperar(lambda: psql("db-europa", 5433, "SELECT saldo_centimos FROM contas WHERE id = '" + origem + "'") == [["111450"]],
+                    12, .25, "débito aplicado antes do crédito")
+            try:
+                compose("stop", "db-america", timeout=35)
+                expect(pg.locator("#t-linha .e-COMMIT_DECIDIDO").first).to_be_visible(timeout=55000)
+                foto(pg, "07_commit_pendente")
+            finally:
+                compose("start", "db-america")
+            esperar_saudavel("db-america")
+            expect(pg.locator("#t-linha .e-CONCLUIDA").first).to_be_visible(timeout=65000)
+            expect(pg.locator("#t-linha")).to_contain_text("BP-", timeout=45000)
+            foto(pg, "08_commit_recuperado")
 
-        pg.click("#menu a[data-vista=transferencias]")
-        pg.wait_for_selector("#m-tabela table")
-        foto(pg, "08_monitor_2pc")
-
-        pg.click("#menu a[data-vista=relatorios]")
-        pg.click("#b-gerar")
-        pg.wait_for_selector("#r-conteudo table")
-        foto(pg, "09_relatorios_dfs")
-
-        pg.click("#menu a[data-vista=sistema]")
-        pg.wait_for_selector("#s-topologia .no")
-        pg.wait_for_timeout(1500)
+        mudar(pg, "relatorios")
+        pg.locator("#r-conta").select_option(origem)
+        pg.locator("#b-gerar").click()
+        expect(pg.locator("#r-conteudo table").first).to_be_visible()
+        foto(pg, "09_extracto_dfs")
+        mudar(pg, "sistema")
+        expect(pg.locator("#s-topologia .no").first).to_be_visible()
         foto(pg, "10_sistema")
 
-        pg.click("#menu a[data-vista=seguranca]")
-        pg.wait_for_selector("#j-claims dl")
-        foto(pg, "11_seguranca")
-
-        if "--falhas" in sys.argv:
-            # Falha de um no: o painel mostra-o a vermelho e a transferencia aborta sem mexer em saldos.
-            compose("stop", "db-america")
-            pg.click("#menu a[data-vista=sistema]")
-            pg.wait_for_selector("#s-topologia .no.falha", timeout=30000)
-            pg.wait_for_timeout(1500)
-            foto(pg, "12_sistema_no_em_baixo")
-            pg.click("#menu a[data-vista=transferir]")
-            pg.select_option("#t-origem", "EU-1001")
-            pg.fill("#t-destino", "US-2001")
-            pg.fill("#t-montante", "10,00")
-            pg.click("#b-nova-chave")
-            pg.click("#b-transferir")
-            pg.wait_for_selector("#t-linha .e-ABORTADA", timeout=40000)
-            foto(pg, "13_transferencia_no_em_baixo")
-            compose("start", "db-america")
-            pg.click("#menu a[data-vista=sistema]")
-            pg.wait_for_function("!document.querySelector('#s-topologia .no.falha')", timeout=90000)
-            foto(pg, "14_sistema_recuperado")
-
+        movel = navegador.new_page(
+            ignore_https_errors=True, viewport={"width": 390, "height": 844}, locale="pt-PT")
+        movel.on("pageerror", lambda erro: erros.append(str(erro)))
+        movel.goto(API1 + "/")
+        movel.locator("#b-cadastro").click()
+        expect(movel.locator("#cad-submit")).to_be_visible()
+        assert movel.evaluate("document.documentElement.scrollWidth === innerWidth")
+        foto(movel, "11_cadastro_movel")
         navegador.close()
     if erros:
-        print("ERROS DE JAVASCRIPT:\n" + "\n".join(erros))
-        sys.exit(1)
-    print("sem erros de JavaScript")
+        raise RuntimeError("Erros de JavaScript: " + " | ".join(erros))
+    print("Capturas concluídas sem erros de JavaScript.", flush=True)
 
 
 if __name__ == "__main__":

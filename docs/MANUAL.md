@@ -69,14 +69,14 @@ python seguranca/gerar_materiais.py
    certutil -addstore -user Root segredos\ca.crt
    ```
 
-3. Clique num dos botões de demonstração, ou escreva o utilizador e a palavra-passe:
+3. Clique em **Criar conta**, preencha o nome, o utilizador e a palavra-passe e escolha
+   Europa ou América. A plataforma confirma o número da conta e preenche o nome de login.
+4. Entre com o nome confirmado, como `cliente.eu` ou `cliente.us`. Consulte e partilhe o
+   número da conta em **Contas**. A conta começa com 0,00 EUR e pode receber transferências.
 
-| Utilizador | Palavra-passe | Região | Contas |
-|---|---|---|---|
-| ana | Ana#2026 | Europa | EU-1001, EU-1002 |
-| bruno | Bruno#2026 | Europa | EU-1003 |
-| carlos | Carlos#2026 | América | US-2001 |
-| diana | Diana#2026 | América | US-2002 |
+Para os cenários históricos, prepare um projecto de laboratório com
+`python testes/preparar_dados.py`. Os exemplos de linha de comandos do manual usam esses
+clientes fictícios.
 
 No topo aparece sempre: a instância que respondeu (`api-1` ou `api-2`), o tempo que falta até o
 token expirar (15 minutos) e o botão **Sair**.

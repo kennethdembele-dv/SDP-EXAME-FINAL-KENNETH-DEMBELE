@@ -65,7 +65,8 @@ bash scripts/compose-cifrado.sh "$GS_LUKS_MOUNT" up -d --build
    export GS_CIPHER_DIR="$GS_LUKS_MOUNT"
    export COMPOSE_PROJECT_NAME=global-scale-cifrado
    export COMPOSE_FILE=docker-compose.yml:docker-compose.cifrado.yml
-   python testes/cenarios.py 1 12
+   python testes/preparar_dados.py
+   python testes/persistencia_cifrada.py gravar prova-luks.json
    ```
 
 3. Pára o projecto antes de desmontar a unidade. Reabre a mesma imagem e confirma que a
@@ -78,6 +79,7 @@ bash scripts/compose-cifrado.sh "$GS_LUKS_MOUNT" up -d --build
    sudo cryptsetup open "$GS_LUKS_IMAGE" "$GS_LUKS_MAP"
    sudo mount "/dev/mapper/$GS_LUKS_MAP" "$GS_LUKS_MOUNT"
    bash scripts/compose-cifrado.sh "$GS_LUKS_MOUNT" up -d
+   python testes/persistencia_cifrada.py verificar prova-luks.json
    ```
 
 ## Docker Desktop em Windows

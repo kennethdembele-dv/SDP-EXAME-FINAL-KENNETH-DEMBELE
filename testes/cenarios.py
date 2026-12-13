@@ -916,7 +916,6 @@ def c11_java():
                                     '<concluidaEm>2026-11-19T10:00:00Z</concluidaEm></confirmacaoTransferencia>',
         "XML mal formado": "<confirmacaoTransferencia><id>",
         "DTD no documento": '<!DOCTYPE confirmacaoTransferencia><confirmacaoTransferencia/>',
-                                          '<confirmacaoTransferencia versao="1"><id>&x;</id></confirmacaoTransferencia>',
     }
     texto = []
     for nome, xml in invalidos.items():
@@ -1077,9 +1076,8 @@ def invariantes(total_inicial: int) -> Evidencia:
 def main():
     escolhidos = [int(a) for a in sys.argv[1:]] or list(CENARIOS)
     EVID.mkdir(exist_ok=True)
-    # Soma dos dados de demonstracao: Europa 5000 + 1500 + 300, America 3000 + 800 = 10 600.00 EUR.
-    # As transferencias so movem dinheiro entre contas, por isso a soma nunca pode mudar.
-    total_inicial = 1060000
+    # A instalação de ensaio pode também conter clientes cadastrados.
+    total_inicial = sum(saldos().values())
     contexto = EVID / ".contexto.json"          # partilhado entre execucoes separadas (uma janela por cenario)
     if contexto.exists():
         CONTEXTO.update(json.loads(contexto.read_text(encoding="utf-8")))

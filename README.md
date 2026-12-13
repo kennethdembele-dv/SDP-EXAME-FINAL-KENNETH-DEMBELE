@@ -44,7 +44,7 @@ Diagrama detalhado, redes e modelo de dados: [docs/ARQUITECTURA.md](docs/ARQUITE
 | `db-europa` | PostgreSQL 17 | 5433 TLS | Fragmento Europa (contas `EU-xxxx`) |
 | `db-america` | PostgreSQL 17 | 5434 TLS | Fragmento America (contas `US-xxxx`) |
 | `db-coordenador` | PostgreSQL 17 | 5435 TLS | Registo duravel das decisoes do coordenador |
-| `banco-parceiro` | Java 21 (so JDK) | 8200 HTTPS | Banco parceiro legado, contrato XML |
+| `banco-parceiro` | Java 21 (so JDK) | 8200 HTTPS | Banco parceiro legado com XML e certificados de cliente |
 | `nfs` | NFS-Ganesha (NFSv4) | 2049 | Sistema de ficheiros distribuido |
 
 ## Requisitos
@@ -63,22 +63,29 @@ docker compose up -d --build            # 2. constroi e arranca os 9 contentores
 docker compose ps                       # 3. todos devem ficar "healthy"
 ```
 
-O primeiro arranque demora alguns minutos (descarrega as imagens e compila o Java). Os dados de
-demonstracao sao carregados automaticamente:
+Abra <https://localhost:8001/> e escolha **Criar conta**. O primeiro arranque começa com
+os dois fragmentos sem clientes. O cadastro cria a identidade e a conta EUR numa única
+transacção PostgreSQL. O saldo inicial é **0,00 EUR**. A região determina o identificador de
+login (`nome.eu` ou `nome.us`) e onde a conta fica guardada. Guarde o número da conta para
+o partilhar com quem lhe vai transferir fundos.
 
-| Utilizador | Palavra-passe | Regiao | Contas (saldo inicial, EUR) |
-|---|---|---|---|
-| `ana` | `Ana#2026` | Europa | EU-1001 (5000.00), EU-1002 (1500.00) |
-| `bruno` | `Bruno#2026` | Europa | EU-1003 (300.00) |
-| `carlos` | `Carlos#2026` | America | US-2001 (3000.00) |
-| `diana` | `Diana#2026` | America | US-2002 (800.00) |
+Em instalações com volumes anteriores, execute `python seguranca/gerar_materiais.py` para
+acrescentar a credencial do papel de cadastro, corra `docker compose up -d --build` e aplique
+a migração em cada fragmento, sem apagar contas nem transferências:
 
-Estas palavras-passe sao ficticias e so existem para o laboratorio.
+```sh
+docker compose exec -T db-europa sh /docker-entrypoint-initdb.d/03-cadastro.sh
+docker compose exec -T db-america sh /docker-entrypoint-initdb.d/03-cadastro.sh
+```
+
+Para reproduzir os cenários históricos num ambiente dedicado, carregue as contas
+fictícias com `python testes/preparar_dados.py`. As credenciais destes testes estão
+em `testes/cenarios.py`. Use a interface para criar clientes novos na demonstração.
 
 ## Interface grafica Web
 
 Abrir <https://localhost:8001/> (ou <https://localhost:8002/>). A interface e servida pelas proprias APIs
-(`servicos/api/web/`) e usa so a API REST publica. Entrar com uma das contas de demonstracao (botoes no ecra de entrada).
+(`servicos/api/web/`) e usa a API REST pública para cadastrar, entrar, consultar contas e movimentar fundos.
 
 | Vista | O que mostra |
 |---|---|
@@ -132,6 +139,7 @@ curl -s --cacert segredos/ca.crt https://localhost:8001/api/v1/transferencias -H
 | GET | `/api/v1/contas` | Contas do utilizador |
 | GET | `/api/v1/contas/{conta}` e `/saldo` | Detalhe e saldo |
 | GET | `/api/v1/contas/{conta}/movimentos` | Historico |
+| POST | `/api/v1/autenticacao/cadastro` | Cria cliente e conta no fragmento escolhido (HTTP 201) |
 | POST | `/api/v1/transferencias` | Transferencia (cabecalho `Idempotency-Key` obrigatorio) |
 | GET | `/api/v1/transferencias?chave=` | Transferencias do utilizador (ou por chave) |
 | GET | `/api/v1/transferencias/{id}` | Estado, participantes e confirmacao do parceiro |
@@ -147,6 +155,8 @@ que falta aplica-la num no que nao respondeu; a recuperacao conclui-a sozinha.
 
 ```sh
 python -m pytest testes/unitarios -q    # sem Docker, inclui a regressao de extractos concorrentes
+python testes/preparar_dados.py         # apenas no projecto de testes
+python testes/cadastro_recuperacao.py   # cadastro concorrente e queda entre PREPARE e PREPARADO
 python testes/cenarios.py               # com o sistema a correr: cenarios 0 a 12 com evidencias
 python testes/cenarios.py 6 7           # so alguns cenarios
 python testes/ensaio_distribuido.py     # ensaio dos ficheiros de dois PCs num so PC (ver docs/DOIS_COMPUTADORES.md)
@@ -233,7 +243,7 @@ e os passos da demonstração. O ensaio da revisão está descrito em
 
 | Decisao | Motivo |
 |---|---|
-| 2PC (e nao Saga) | O enunciado pede ACID: com 2PC nunca ha um estado intermedio visivel em que o dinheiro saiu e nao entrou. As transaccoes preparadas do PostgreSQL sobrevivem a reinicios |
+| 2PC (e nao Saga) | O 2PC mantém uma decisão global durável. Leituras regionais independentes podem ver o débito antes do crédito durante COMMIT_DECIDIDO. A recuperação aplica a decisão nos dois fragmentos e verifica-se a conservação do total no fim |
 | Moeda unica (EUR) | Simplifica a demonstracao; o campo `moeda` existe em todo o lado e contas noutra moeda sao recusadas |
 | Centimos inteiros (`BIGINT`) | Sem erros de arredondamento; a API recebe texto decimal (`"125.50"`) |
 | Registo do coordenador em PostgreSQL proprio | Decisao duravel (WAL com fsync) e independente dos participantes |
@@ -254,7 +264,7 @@ e os passos da demonstração. O ensaio da revisão está descrito em
 | Transferencia fica `COMMIT_DECIDIDO` | Um no esta em baixo: arranque-o (`docker compose start db-america`); a recuperacao conclui em 5 s |
 | `409 a conta esta bloqueada` | Existe uma transaccao preparada a espera do coordenador; arranque o coordenador |
 | Os certificados mudaram (`--forcar`) | `docker compose down -v` e `up -d` (os volumes guardam dados antigos) |
-| Recomecar do zero | `docker compose down -v` apaga os dados; o proximo `up` recarrega os dados de demonstracao |
+| Recomecar do zero | `docker compose down -v` apaga os dados; o próximo `up` cria uma instalação sem clientes |
 
 ## Estrutura
 

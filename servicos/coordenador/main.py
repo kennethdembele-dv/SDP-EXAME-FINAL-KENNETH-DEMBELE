@@ -68,7 +68,7 @@ async def corpo(t: dict, repetido: bool = False) -> dict:
         "moeda": t["moeda"], "utilizador": t["utilizador"], "chave_idempotencia": t["chave_idempotencia"],
         "instancia_api": t["instancia_api"],
         "participantes": [dict(p) for p in ps],
-        "pendente_em": [p["no"] for p in ps if p["estado"] in ("PREPARADO", "INCERTO")
+        "pendente_em": [p["no"] for p in ps if p["estado"] in ("POR_PREPARAR", "A_PREPARAR", "PREPARADO", "INCERTO")
                         and t["estado"] in ("COMMIT_DECIDIDO", "ABORT_DECIDIDO")],
         "parceiro": {"estado": t["parceiro_estado"], "referencia": t["parceiro_referencia"]},
         "criada_em": t["criada_em"].isoformat(),

@@ -18,11 +18,11 @@ SENHA_LEITURA = os.environ["PG_SENHA_LEITURA"]
 
 # Um pool por no regional: no maximo 3 ligacoes simultaneas, abertas por pedido (pool "nulo"),
 # para a autenticacao voltar a funcionar logo que um no regresse de uma falha.
-pools = {no: NullConnectionPool(bd.dsn_no(no, "gs_leitura", SENHA_LEITURA), max_size=3, timeout=3, open=False)
+pools = {no: NullConnectionPool(bd.dsn_no(no, "gs_leitura", SENHA_LEITURA), max_size=3, timeout=10, open=False)
          for no in config.NOS}
 pools_cadastro = {
     no: NullConnectionPool(bd.dsn_no(no, "gs_cadastro", os.environ["PG_SENHA_CADASTRO"]),
-                           max_size=3, timeout=3, open=False)
+                           max_size=3, timeout=10, open=False)
     for no in config.NOS
 }
 SUFIXOS = {"EU": ".eu", "US": ".us"}

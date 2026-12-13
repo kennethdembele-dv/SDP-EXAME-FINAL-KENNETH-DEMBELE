@@ -14,7 +14,7 @@ from comum import config
 def dsn(host: str, porta: int, utilizador: str, senha: str, base: str = config.BASE_DADOS) -> str:
     # make_conninfo poe aspas nos valores que precisam (caminhos com espacos, simbolos na senha).
     return make_conninfo(host=host, port=porta, dbname=base, user=utilizador, password=senha,
-                         sslmode="verify-full", sslrootcert=str(config.CA), connect_timeout=3,
+                         sslmode="verify-full", sslrootcert=str(config.CA), connect_timeout=6,
                          application_name=os.environ.get("INSTANCIA", "servico"))
 
 

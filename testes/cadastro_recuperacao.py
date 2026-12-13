@@ -6,7 +6,7 @@ import uuid
 
 import httpx
 
-from cenarios import (API1, API2, CA, EVID, RAIZ, Evidencia, compose, esperar, esperar_saudavel,
+from cenarios import (API1, API2, CA, EVID, RAIZ, Evidencia, esperar, esperar_saudavel,
                       estado_bd, movimentos, pausa, preparadas, psql, saldos)
 
 CADASTRO = "/api/v1/autenticacao/cadastro"
@@ -26,6 +26,7 @@ def cadastrar_e_testar(ev):
     with httpx.Client(verify=CA, timeout=40) as http, concurrent.futures.ThreadPoolExecutor(2) as executor:
         original = [executor.submit(http.post, api + CADASTRO, json=pedido) for api in (API1, API2)]
         respostas = [tarefa.result() for tarefa in original]
+        ev.bloco("Estados HTTP do cadastro concorrente", [r.status_code for r in respostas])
         ev.verificar("cadastro concorrente: um HTTP 201 e um HTTP 409", sorted(r.status_code for r in respostas) == [201, 409])
         europa = next(r.json() for r in respostas if r.status_code == 201)
         r = http.post(API2 + CADASTRO, json=pedido | {"regiao": "US"})
@@ -67,8 +68,7 @@ def testar_recuperacao(ev, origem, destino, autorizacao):
         envio = executor.submit(http.post, API1 + TRANSFERENCIAS, json=dados,
                                 headers=autorizacao | {"Idempotency-Key": chave})
         tid = esperar(lambda: next((gid[3:39] for gid in preparadas()["europa"]
-                                    if any(p["estado"] == "A_PREPARAR" and p["no"] == "europa"
-                                           for p in estado_bd(gid[3:39])["participantes"])), None),
+                                    if estado_bd(gid[3:39]).get("participantes", {}).get("europa") == "A_PREPARAR"), None),
                       20, .2, "PREPARE antes da confirmação do voto")
         estado = estado_bd(tid)
         ev.bloco("Estado enquanto o participante já está preparado", estado | {"pg_prepared_xacts": preparadas()})

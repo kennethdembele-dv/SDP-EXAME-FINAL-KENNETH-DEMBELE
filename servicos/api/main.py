@@ -48,7 +48,7 @@ tls = config.contexto_tls_cliente()
 # (nao e uma decisao de abortar: a transferencia pode ter sido confirmada).
 coordenador = httpx.Client(base_url=config.COORDENADOR_URL, verify=tls, timeout=httpx.Timeout(30, connect=3))
 parceiro = httpx.Client(base_url=config.BANCO_PARCEIRO_URL, verify=config.contexto_tls_cliente(INSTANCIA), timeout=httpx.Timeout(5, connect=3))
-autenticacao = httpx.Client(base_url=config.AUTH_URL, verify=tls, timeout=httpx.Timeout(10, connect=3))
+autenticacao = httpx.Client(base_url=config.AUTH_URL, verify=tls, timeout=httpx.Timeout(30, connect=6))
 OUTRA = "api-2" if INSTANCIA == "api-1" else "api-1"
 OUTRA_URL = os.environ.get("OUTRA_API_URL", f"https://{OUTRA}:{8002 if OUTRA == 'api-2' else 8001}")
 OUTRA_API_PUBLICA = os.environ.get("OUTRA_API_PUBLICA", "")

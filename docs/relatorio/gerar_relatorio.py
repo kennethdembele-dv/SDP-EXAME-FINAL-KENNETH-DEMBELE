@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gera o relatorio tecnico em Word (docs/Relatorio_Tecnico_Global-Scale.docx).
 
-    python -m pip install python-docx cairosvg
+    python -m pip install python-docx playwright
     python docs/relatorio/gerar_relatorio.py
     powershell -ExecutionPolicy Bypass -File docs/relatorio/exportar_pdf.ps1
 
@@ -14,7 +14,7 @@ import pathlib
 import re
 import sys
 
-import cairosvg
+from playwright.sync_api import sync_playwright
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.oxml import OxmlElement
@@ -29,7 +29,9 @@ AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
 EVID = pathlib.Path(os.environ.get("GS_EVIDENCIAS", RAIZ / "evidencias"))
 CONSTRUIR = RAIZ / "docs" / "relatorio" / ".construir"
-DATA = os.environ.get("GS_DATA_ENTREGA", "5 de Dezembro de 2026")
+DATA = os.environ.get("GS_DATA_ENTREGA", "13 de Dezembro de 2026")
+VERSAO = os.environ.get("GS_VERSAO", "")
+VALIDACAO = EVID / "validacao-20261213"
 REPOSITORIO = "https://github.com/kennethdembele-dv/SDP-EXAME-FINAL-KENNETH-DEMBELE"
 
 
@@ -38,8 +40,12 @@ def png_de_svg(svg: str, nome: str, largura=1800) -> str:
     vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', svg).group(1).split()]
     altura = int(largura * vb[3] / vb[2])
     png = CONSTRUIR / f"{nome}.png"
-    svg = svg.replace("<svg ", '<svg font-family="Carlito, sans-serif" ', 1)
-    cairosvg.svg2png(bytestring=svg.encode(), write_to=str(png), output_width=largura, output_height=altura)
+    with sync_playwright() as playwright:
+        navegador = playwright.chromium.launch(channel=os.environ.get("GS_NAVEGADOR", "msedge"))
+        pagina = navegador.new_page(viewport={"width": largura, "height": altura})
+        pagina.set_content("<style>html,body{margin:0}svg{display:block;width:100%;font-family:Calibri,Arial,sans-serif}</style>" + svg)
+        pagina.locator("svg").screenshot(path=str(png), animations="disabled")
+        navegador.close()
     return str(png)
 
 
@@ -289,6 +295,7 @@ def indices_e_siglas(doc, antes):
         ("JSON", "JavaScript Object Notation"),
         ("JWT", "JSON Web Token"),
         ("LUKS", "Linux Unified Key Setup"),
+        ("mTLS", "TLS com autenticação mútua por certificados"),
         ("NFS", "Network File System"),
         ("NTP", "Network Time Protocol"),
         ("OMA", "Object Management Architecture"),
@@ -344,8 +351,10 @@ def conteudo(doc, fig, ev):
              "incluíram paragens de contentores e uma pausa do nó América durante a confirmação para simular "
              "a falta de resposta. Após a recuperação, o total dos saldos foi de 10 600,00 EUR. "
              "De dez pedidos simultâneos, seis foram concluídos, com uma mediana de 5,4 segundos entre os "
-             "concluídos nesse ensaio. A revisão acrescentou nomes únicos aos extractos concorrentes e um perfil "
-             "de armazenamento cifrado para os dados persistentes.")
+             "concluídos nesse ensaio. A revisão acrescentou cadastro regional, extractos concorrentes com nomes "
+             "únicos, autenticação mútua com o parceiro e recuperação da preparação incerta. O relatório reúne "
+             "as provas de cada ensaio, descreve o armazenamento cifrado e identifica a demonstração ainda "
+             "dependente de dois computadores físicos.")
 
     # ---------------------------------------------------------------- 1
     inicio = H1("1. Introdução e enquadramento teórico")
@@ -371,14 +380,14 @@ def conteudo(doc, fig, ev):
     tabela(doc, "Mapeamento dos dez conteúdos da disciplina", ["Conteúdo da disciplina", "Secção", "Evidência prática"], [
         ["1. Redes, SO e linguagens", "2.3–2.4, 3.6", "Cenários 0 e 11: redes Docker, Linux, Python e Java"],
         ["2. Distribuído e centralizado", "2.1–2.2", "Figura 1 e cenário 8: topologia e comutação da API"],
-        ["3. Transacções distribuídas", "3.2–3.5", "Cenários 1 e 5–7: 2PC, aborto e recuperação"],
+        ["3. Transacções distribuídas", "3.2–3.5", "Cenários 1 e 5–7 e cenário 14 da revisão: 2PC, aborto e recuperação"],
         ["4. Segurança", "5.1–5.5", "Cenários 0, 9 e 10: TLS, JWT e RSA-PSS. Anexo B: cifragem em repouso"],
         ["5. Interoperabilidade", "4.2", "Cenário 11: mensagens XML entre Python e Java"],
         ["6. Bases de dados distribuídas", "3.1", "Cenário 1: contas em fragmentos Europa e América"],
         ["7. SO distribuídos", "2.3–2.5", "Cenários 0 e 12: processos, rede e montagem NFS. Relógio na secção 2.4"],
-        ["8. DFS", "2.5", "Cenário 12: escrita, leitura e reposição de eventos no NFS"],
+        ["8. DFS", "2.5", "windows-20261205/12_dfs_nfs.md: escrita e leitura concorrentes"],
         ["9. OMG/OMA", "4.3", "Comparação com DNS, OpenAPI/XSD e coordenador 2PC"],
-        ["10. Serviços Web", "4.1, 4.4", "Figura 5 (OpenAPI), cenários 1 e 11 e especificações em docs/openapi/"],
+        ["10. Serviços Web", "4.1, 4.4", "Swagger, cadastro e transferência na interface e contratos em docs/openapi/"],
     ], [5.1, 2.4, 9.1])
 
     # ---------------------------------------------------------------- 2
@@ -668,7 +677,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["GET /api/v1/parceiro/transferencias/{id}", "Consulta no banco parceiro (Java)"],
         ["POST /api/v1/relatorios/extracto, GET /api/v1/relatorios[/{nome}]", "Extractos CSV no DFS"],
     ], [8.2, 8.4])
-    captura_real(doc, "swagger_edge.png", "Documentação OpenAPI da api-1 no Microsoft Edge (https://localhost:8001/docs). "
+    captura_real(doc, "rev_12_openapi.png", "Swagger da API financeira, com as rotas de cadastro e token. "
                  "A especificação está também em docs/openapi/.", largura=15.0)
 
     H2("4.2 Módulo legado em Java e contrato XML")
@@ -745,17 +754,26 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "`X-Instancia`). Uma transferência repetida assim leva a mesma `Idempotency-Key`, por isso nunca é executada "
              "duas vezes. Quando uma transferência fica COMMIT_DECIDIDO, a vista Transferir consulta o estado a cada 2 s e "
              "mostra-a a passar para CONCLUIDA quando o nó volta.")
-    par(doc, "As figuras são capturas reais do Microsoft Edge com o sistema em execução; as restantes vistas estão em "
-             "`docs/relatorio/capturas/` (`capturar_interface.py` percorre a interface e não registou erros de JavaScript).")
-    for nome, legenda, largura in [
-        ("ui_04_transferencia_2pc.png", "Interface Web: transferência Europa → América e as fases do 2PC, até à "
-                                        "confirmação do banco parceiro.", 15.0),
-        ("ui_12_sistema_no_em_baixo.png", "Interface Web na demonstração de falha: db-america parado aparece a vermelho.", 15.0),
-        ("ui_06_detalhe_xml_auditoria.png", "Interface Web: XML devolvido pelo banco parceiro (Java) e auditoria lida do NFS.", 8.5),
+    H2("4.5 Cadastro regional e ciclo da conta")
+    par(doc, "O formulário envia nome, utilizador, palavra-passe e região para "
+             "`POST /api/v1/autenticacao/cadastro`. O auth normaliza o identificador, acrescenta "
+             "`.eu` ou `.us` e encaminha directamente a operação para o fragmento escolhido. O sufixo torna "
+             "o login inequívoco e permite autenticar uma conta nova consultando apenas o nó da sua região.")
+    par(doc, "A função PostgreSQL de cadastro insere a identidade e a conta EUR com saldo inicial de zero "
+             "na mesma transacção. Uma sequência regional aloca o número da conta; a chave primária "
+             "do utilizador arbitra pedidos concorrentes. O pedido que perde a corrida recebe HTTP 409. "
+             "O papel de cadastro pode executar a função e as APIs conservam o papel de leitura. "
+             "A palavra-passe é guardada sob a forma de hash scrypt com sal e fica fora da resposta HTTP.")
+    par(doc, "O fluxo de abertura devolve HTTP 201 e o número da conta. O cliente confirma a identidade "
+             "no formulário de login e vê imediatamente a conta no painel. A instalação limpa começa sem "
+             "clientes. Para ensaios já publicados, `testes/preparar_dados.py` carrega os dados fictícios.")
+    for nome, legenda in [
+        ("rev_02_cadastro.png", "Cadastro no navegador, com escolha do fragmento Europa."),
+        ("rev_03_cadastro_confirmado.png", "Cadastro confirmado pelo serviço auth. A página mostra a conta e preenche o login regional."),
+        ("rev_04_painel.png", "Painel do cliente cadastrado. A nova conta regional abre com saldo de 0,00 EUR."),
     ]:
-        png = CAPTURAS / nome
-        if png.exists():
-            fig_numerada(doc, png, legenda + " Captura de ecrã real do Microsoft Edge.", largura)
+        if (CAPTURAS / nome).exists():
+            captura_real(doc, nome, legenda, 15.0)
 
     H1("5. Parte 4: técnicas de segurança")
     H2("5.1 Cifragem do canal (TLS)")
@@ -807,7 +825,17 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "atacante que alterasse o montante podia recalcular o hash. Para detectar repetições, a mensagem inclui "
              "`emitido_em` (o coordenador recusa mensagens com mais de 120 s) e a chave de idempotência (uma repetição "
              "dentro da janela devolve a transferência existente, sem a duplicar).")
-    H2("5.5 Segredos e dados em repouso")
+    H2("5.5 Identidade dos serviços junto do parceiro Java")
+    par(doc, "O servidor Java valida a CA e o nome DNS do certificado de cliente para cada operação. "
+             "A rota de confirmação autoriza o coordenador. As duas APIs podem consultar a confirmação "
+             "após verificarem o JWT e a titularidade da transferência. Um cliente sem certificado ou com "
+             "uma identidade inadequada para a operação recebe HTTP 403. A rota de saúde responde por HTTPS.")
+    if (VALIDACAO / "115_mtls.md").exists():
+        par(doc, "Sete verificações no serviço Java confirmaram a rejeição das chamadas sem certificado e "
+                 "dos certificados com identidade inadequada. Nos casos autorizados, a consulta de um UUID "
+                 "desconhecido recebeu 404 e um documento incompleto recebido do coordenador recebeu 400. "
+                 "Registo em `evidencias/validacao-20261213/115_mtls.md`.")
+    H2("5.6 Segredos e dados em repouso")
     par(doc, "A versão de entrega inclui `.env.example` e o script que gera palavras-passe, certificados "
              "e chaves locais. O Docker monta apenas os segredos de que cada serviço precisa em `/run/secrets/` "
              "(Docker, s.d.-b). O nó de autenticação recebe a chave privada do JWT. A chave privada da CA "
@@ -818,14 +846,22 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "um dispositivo cifrado pelo sistema e prepara os directórios num projecto Compose separado. "
              "O cliente NFS continua a usar a mesma exportação. A cifragem protege os ficheiros persistidos "
              "com a unidade fechada. O NFS usa `sec=sys` na rede interna.")
-    par(doc, "A configuração dos oito volumes foi validada com Docker Compose. Um ensaio separado com uma "
-             "imagem LUKS em espaço de utilizador verificou a rejeição da chave errada, a ausência do "
-             "marcador de teste em claro e a recuperação integral com a chave correcta. A aplicação completa "
-             "sobre a montagem LUKS depende de um anfitrião com suporte para a desbloquear e montar. "
-             "O anexo B e `docs/ARMAZENAMENTO_CIFRADO.md` descrevem o procedimento e a evidência.")
+    par(doc, "Os oito volumes ficam associados à montagem cifrada. O perfil protege os dados em disco "
+             "quando o dispositivo está fechado. Os logs mantidos pelo motor do Docker exigem uma área "
+             "de dados também cifrada. A medição de 5 de Dezembro identificou D:/Docker/Dados/DockerDesktop.vhdx "
+             "como disco da VM Docker Desktop e registou 0,0% de cifragem BitLocker na unidade D:.")
+    if (VALIDACAO / "101_luks_integrado.md").exists():
+        par(doc, "A revisão demonstrou a persistência na VM Linux do Docker Desktop. Uma transferência e "
+                 "o extracto CSV foram gravados com os oito volumes numa montagem ext4 sobre LUKS2. "
+                 "Após parar a aplicação, fechar e reabrir o dispositivo cifrado, a transferência manteve "
+                 "a referência do parceiro e o CSV lido pela API 2 preservou o SHA-256. Consulte "
+                 "`evidencias/validacao-20261213/101_luks_integrado.md`.")
+        if (CAPTURAS / "rev_13_luks.png").exists():
+            captura_real(doc, "rev_13_luks.png", "Validação LUKS2 com a aplicação e os ficheiros restaurados após reabertura.", 15.0)
+    else:
+        par(doc, "O ensaio anterior validou uma imagem LUKS isolada. O procedimento para gravar e "
+                 "recuperar dados da aplicação está em `docs/ARMAZENAMENTO_CIFRADO.md`.")
 
-
-    par(doc, 'No Windows 10 Pro, o Hyper-V identificou D:\\Docker\\Dados\\DockerDesktop.vhdx como o disco da DockerDesktopVM. Os oito volumes persistentes ficaram na área de dados do motor. A consulta BitLocker à unidade D: indicou 0,0% cifrado, método de cifragem ausente e protecção desligada. Os dois volumes cliente montaram a mesma exportação NFSv4.')
     # ---------------------------------------------------------------- 6
     H1("6. Evidências de funcionamento")
     par(doc, "A tabela apresenta os resultados originais de 19 de Novembro de 2026. Os treze cenários passaram "
@@ -873,12 +909,43 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "e nome. O registo completo está em `evidencias/REVISAO.md`.")
     par(doc, 'A 5 de Dezembro de 2026, o cenário 12 passou as 11 verificações em 38,4 s. Os nós A e B eram dois projectos Compose no mesmo computador. Às 20:27:29 UTC, a api-1 criou dois extractos de EU-1001 com nomes distintos (HTTP 201). A api-2 leu ambos em paralelo (HTTP 200). Cada CSV no servidor NFS tinha 227 bytes e registava o saldo de 4 999,00 EUR. Durante a paragem do NFS, a transferência concluiu e oito eventos ficaram na fila do coordenador. Com o regresso do NFS, a fila esvaziou e a auditoria ficou disponível. Os CSV e os registos da execução encontram-se em evidencias/windows-20261205/.')
 
+    H2("6.1 Revisão do intervalo crítico do 2PC")
+    par(doc, "Antes de enviar `PREPARE TRANSACTION`, o coordenador regista `A_PREPARAR` no seu diário durável. "
+             "Ao recuperar uma decisão ABORT, pesquisa no PostgreSQL o GID de participantes incertos, "
+             "incluindo registos antigos `POR_PREPARAR`. Um bloqueio consultivo de sessão ordena o "
+             "envio do PREPARE e a consulta de recuperação. O coordenador repete a resolução quando o nó "
+             "está indisponível, terminando a ordem em `ABORTADA` após confirmar que o GID ficou resolvido.")
+    caso = VALIDACAO / "14_cadastro_recuperacao.json"
+    if caso.exists():
+        resultado = json.loads(caso.read_text(encoding="utf-8"))
+        if resultado["passou"]:
+            saldos = resultado["dados"]["saldos"]
+            tabela(doc, "Saldos lidos nos dois PostgreSQL no cenário 14 (EUR)",
+                   ["Conta", "Antes", "Após aborto", "Após nova ordem"],
+                   [[conta, *(f"{grupos[conta] / 100:.2f}".replace(".", ",") for grupos in saldos.values())]
+                    for conta in next(iter(saldos.values()))], [4.1, 4.1, 4.1, 4.3])
+            par(doc, "A paragem abrupta aconteceu já com um GID em `pg_prepared_xacts` e o participante ainda "
+                     "em `A_PREPARAR`. A recuperação convergiu para ABORT, libertou os bloqueios e manteve "
+                     "os saldos. A nova transferência de 1,25 EUR concluiu com dois movimentos. O Markdown e "
+                     f"o JSON do cenário 14 documentam {len(resultado['verificacoes'])} verificações.")
+    H2("6.2 Transferência, falha e recuperação")
+    if (CAPTURAS / "rev_07_commit_pendente.png").exists() and (CAPTURAS / "rev_08_commit_recuperado.png").exists():
+        par(doc, "As capturas foram obtidas no Microsoft Edge. O operador provisionou fundos de teste para "
+                 "a transferência. Durante a paragem na fase de confirmação, a Europa já tinha aplicado o débito. "
+                 "Ao regressar a América, a mesma ordem passou de COMMIT_DECIDIDO para CONCLUIDA.")
+    else:
+        par(doc, "O cenário 6 original documenta a visibilidade do débito europeu durante "
+                 "COMMIT_DECIDIDO e a conservação dos saldos quando o crédito americano é confirmado.")
     for nome, legenda in [
-        ("cenario_06_1.png", "Cenário 6. Paragem e pausa do nó América durante a confirmação, seguidas de recuperação."),
-        ("cenario_07_1.png", "Cenário 7: queda do coordenador com transacções pendentes (COMMIT repetido e abort presumido)."),
+        ("rev_05_transferencia.png", "Transferência Europa → América com os participantes confirmados e a referência do parceiro."),
+        ("rev_07_commit_pendente.png", "Decisão COMMIT durável durante a indisponibilidade do fragmento América."),
+        ("rev_08_commit_recuperado.png", "A mesma transferência após recuperar a confirmação na América."),
+        ("rev_09_extracto_dfs.png", "Extracto CSV publicado no NFS com o saldo e os movimentos da conta."),
     ]:
         if (CAPTURAS / nome).exists():
-            fig_numerada(doc, CAPTURAS / nome, legenda + " Captura de ecrã real.", 13.5)
+            captura_real(doc, nome, legenda, 15.0)
+    if not (CAPTURAS / "rev_07_commit_pendente.png").exists():
+        captura_real(doc, "cenario_06_1.png", "Ensaio original: paragem do fragmento América durante a confirmação.", 15.0)
 
     # ---------------------------------------------------------------- 7
     H1("7. Requisitos, implementação e validação")
@@ -886,13 +953,13 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["Limitações do centralizado", "Secção 2.1", "-"],
         ["SO modernos em contentores, IP, portas, DNS", "docker-compose.yml (networks, ipv4_address)", "Cenário 0"],
         ["Dois nós regionais em projectos distintos", "distribuido/pc-a.yml, pc-b.yml", "Ensaio Docker local (evidência 13)"],
-        ["Sincronização de relógios", "Relógio do kernel Linux partilhado pelos contentores", "Secção 2.4 e anexo B"],
+        ["Sincronização de relógios", "UTC partilhado nos contentores; medir NTP em ambos os anfitriões na defesa", "Secção 2.4. Ensaio físico previsto"],
         ["DFS (NFS) para auditoria e relatórios", "nfs/, volume dfs, comum/auditoria.py", "Cenário 12"],
         ["Instruções do servidor e clientes NFS", "docs/DOIS_COMPUTADORES.md (Servidor e clientes NFS)", "-"],
-        ["Acesso concorrente no DFS", "Um ficheiro por evento, UUID nos CSV, rename atómico", "Cenário 12 original e teste unitário da revisão"],
+        ["Acesso concorrente no DFS", "Um ficheiro por evento, UUID nos CSV, rename atómico", "Revisão: windows-20261205/12_dfs_nfs.md"],
         ["BD fragmentada Europa/América", "bd/europa, bd/america, config.no_da_conta", "Cenário 1"],
         ["Transferência entre nós diferentes com 2PC", "coordenador/dois_fases.py", "Cenários 1, 5, 6, 7"],
-        ["Falhas antes, durante a preparação e na confirmação", "preparar(), _aplicar_no(), recuperar()", "Cenários 5a, 5b, 6a, 6b"],
+        ["Falhas antes, durante a preparação e na confirmação", "preparar(), _aplicar_no(), recuperar()", "Originais 5 e 6; cenário 14 da revisão"],
         ["Timeout de comunicação distinto da decisão", "api/main.py (504 DESCONHECIDO), asyncio.timeout na fase 2", "Cenários 6b, 7a"],
         ["max_prepared_transactions", "docker-compose.yml (command do PostgreSQL)", "Cenário 0"],
         ["Decisão durável e recuperação", "decidir(), recuperar(), db-coordenador", "Cenários 6, 7"],
@@ -900,8 +967,8 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["Idempotência e reutilização da chave", "registar_ou_obter(), hash_pedido()", "Cenário 4"],
         ["Justificação da linguagem", "Secção 3.6", "-"],
         ["API REST/JSON com OpenAPI", "servicos/api/main.py, /docs, docs/openapi/*.json", "Todos os cenários"],
-        ["Interface gráfica Web", "servicos/api/web/ (servida em https://localhost:8001/)", "Secção 4.4"],
-        ["Módulo noutra tecnologia (Java) com XML", "banco-parceiro/, comum/contrato_parceiro.py", "Cenário 11"],
+        ["Interface gráfica e cadastro", "servicos/api/web/, autenticacao/main.py e 03-cadastro.sh", "Secções 4.4–4.5, cenário 14 da revisão"],
+        ["Módulo noutra tecnologia (Java) com XML e mTLS", "banco-parceiro/, comum/contrato_parceiro.py", "Cenário 11 e secção 5.5"],
         ["Análise OMA/OMG", "DNS, OpenAPI/XSD, 2PC", "Secção 4.3"],
         ["TLS nos serviços Web e na BD", "comum/servidor.py, bd/pg_hba.conf, comum/bd.py", "Cenário 0"],
         ["Nó emissor de tokens e validação independente", "autenticacao/main.py, comum/tokens.py", "Cenário 9"],
@@ -922,11 +989,12 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         "**Sem replicação dos nós regionais.** A queda de um nó impede as transferências dessa região até ele voltar. "
         "Uma réplica em streaming por região aumentaria a disponibilidade das leituras.",
         "**Uma só moeda (EUR)** e sem conversão cambial.",
-        "**Protecção dos volumes.** O perfil de cifragem requer uma montagem desbloqueada no anfitrião. "
-        "Fica por validar a aplicação completa nesse perfil. O NFS usa o modo de autenticação sec=sys.",
+        "**Protecção dos volumes.** O perfil de cifragem requer uma montagem desbloqueada na máquina Linux "
+        "que executa o Docker. O NFS usa `sec=sys` na rede interna.",
         "**Sem balanceador de carga:** o failover é feito pelo cliente; em produção usar-se-ia um balanceador replicado.",
         "**Ambiente de simulação.** Os dois nós regionais foram demonstrados em contentores Docker "
-        "num único anfitrião (evidência 13).",
+        "num único anfitrião (evidência 13). A demonstração em duas máquinas físicas inclui registar a fonte NTP "
+        "e a hora UTC de cada anfitrião e interromper a ligação do PC B após a decisão COMMIT.",
     ])
 
     doc.add_heading("9. Conclusão", level=1)            # na mesma pagina das limitacoes
@@ -979,7 +1047,10 @@ async def decidir(tid, decisao):                                  # gravada ANTE
 
     H1("Anexos e apêndices")
     H2("Anexo A. Código e configuração")
-    par(doc, "Repositório de origem do Global-Scale System. " + REPOSITORIO)
+    par(doc, "Repositório do Global-Scale System. " + REPOSITORIO)
+    if VERSAO:
+        par(doc, "Commit do código e dos procedimentos de validação associados a esta edição. "
+                 + REPOSITORIO + "/commit/" + VERSAO)
     par(doc, "A revisão acompanha este relatório no pacote de código. Os ficheiros abaixo encontram-se na "
              "pasta do projecto e descrevem o ambiente e a sua reprodução.")
     topicos(doc, [
@@ -997,9 +1068,13 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["Falha e recuperação do 2PC", "05_falha_na_preparacao.md, 06_falha_na_confirmacao.md, 07_reinicio_coordenador.md"],
         ["Comutação da API, JWT e assinaturas", "08_queda_da_api.md, 09_token_e_autorizacao.md, 10_mensagem_adulterada.md"],
         ["Python e Java em XML", "11_python_java.md"],
-        ["DFS e ensaio local em dois projectos", "12_dfs_nfs.md, 13_ensaio_dois_pcs.md"],
+        ["DFS, ensaio original", "12_dfs_nfs.md"],
+        ["DFS concorrente, revisão de 5 de Dezembro", "windows-20261205/12_dfs_nfs.md"],
+        ["Simulação com dois projectos Compose", "13_ensaio_dois_pcs.md"],
+        ["Cadastro e janela crítica do 2PC, revisão de 13 de Dezembro", "validacao-20261213/14_cadastro_recuperacao.md"],
+        ["Dois computadores físicos, prova prevista", "Roteiro em docs/DOIS_COMPUTADORES.md"],
         ["Verificação global e instalação limpa", "99_invariantes.md, REPRODUCAO_LIMPA.md"],
-        ["Validações efectuadas na revisão", "REVISAO.md"],
+        ["Validações efectuadas na revisão", "REVISAO.md, validacao-20261213/RESUMO_VALIDACAO.md"],
     ], [5.7, 10.9])
     par(doc, "O roteiro em `docs/ROTEIRO_DEFESA.md` cobre a execução bem-sucedida, o estado pendente e a "
              "recuperação após parar e voltar a iniciar o nó América. Para a hora, o roteiro indica como "

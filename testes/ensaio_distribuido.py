@@ -53,6 +53,11 @@ print(dc("a", "up", "-d", "--build")[-300:])
 verificar("PC A: 6 servicos healthy", saudaveis("a", 6))
 print(dc("b", "up", "-d", "--build")[-300:])
 verificar("PC B: 3 servicos healthy", saudaveis("b", 3))
+for pc, regiao, porta in (("a", "europa", "5433"), ("b", "america", "5434")):
+    with Path(__file__).with_name(f"dados-{regiao}.sql").open("rb") as dados:
+        subprocess.run(["docker", "compose", *ARGS[pc], *ENV, "exec", "-T", f"db-{regiao}",
+                        "psql", "-U", "postgres", "-p", porta, "-d", "globalscale", "-v", "ON_ERROR_STOP=1"],
+                       stdin=dados, cwd=RAIZ, check=True, timeout=60)
 registar("PC A: docker compose ps", dc("a", "ps", "--format", "table {{.Name}}\t{{.Status}}\t{{.Ports}}"))
 registar("PC B: docker compose ps", dc("b", "ps", "--format", "table {{.Name}}\t{{.Status}}\t{{.Ports}}"))
 hosts = dc("a", "exec", "-T", "coordenador", "getent", "hosts", "db-america", "banco-parceiro")

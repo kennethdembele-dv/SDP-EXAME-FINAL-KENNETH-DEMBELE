@@ -6,9 +6,9 @@ Duracao prevista: 15 a 20 minutos. Abrir dois terminais na pasta do projecto: **
 Antes da defesa:
 
 ```sh
-docker compose down -v                  # comecar com os dados de demonstracao
 docker compose up -d --build
 docker compose ps                       # todos "healthy"
+python testes/preparar_dados.py          # só em ambiente de laboratório para os cenários históricos
 alias gs='python scripts/cliente.py'    # no PowerShell: function gs { python scripts/cliente.py @args }
 ```
 
@@ -28,7 +28,9 @@ docker compose exec db-america psql -U postgres -p 5434 -d globalscale -tAc "SEL
 
 ## 0. Interface Web (durante toda a defesa)
 
-Abrir <https://localhost:8001/> e entrar como `ana`. Manter visiveis o **Estado do sistema** (cada `docker compose
+Abrir <https://localhost:8001/> e usar **Criar conta**. Mostrar o identificador regional,
+a conta EUR com saldo zero e o login na API. Para a demonstração de transferências abaixo,
+entrar como `ana` após carregar os dados fictícios do ensaio. Manter visiveis o **Estado do sistema** (cada `docker compose
 stop` fica vermelho em menos de 3 s) e o **Monitor 2PC** (as transferencias pendentes passam a CONCLUIDA quando o no
 volta). Todas as demonstracoes abaixo podem ser feitas pela vista **Transferir**, que mostra as fases do 2PC.
 
@@ -169,3 +171,16 @@ docker compose start banco-parceiro                        # o coordenador reenv
 | Um contentor ficou parado | `docker compose up -d` |
 | Uma transferencia ficou pendente muito tempo | Verificar se todos os nos estao `healthy`; `docker compose logs coordenador` |
 | Saldos estranhos | `docker compose down -v && docker compose up -d` recomeca com os dados de demonstracao |
+
+## Regressão da preparação incerta
+
+Com o modo de laboratório ligado, execute `python testes/cadastro_recuperacao.py` num projecto de
+teste. O cenário pausa o coordenador logo a seguir ao `PREPARE TRANSACTION` na Europa,
+confirma o GID em `pg_prepared_xacts`, derruba o coordenador e verifica o aborto durável,
+os saldos intactos, a ausência de preparações pendentes e a aceitação de uma nova ordem.
+Use como evidência o Markdown e o JSON gerados pelo cenário.
+
+Para a demonstração com dois computadores físicos, siga o [guia de rede e relógios](DOIS_COMPUTADORES.md).
+Durante a pausa da fase de confirmação, interrompa a ligação do PC B, registe
+`COMMIT_DECIDIDO` no coordenador e os saldos visíveis em cada lado. Reponha a rede, acompanhe
+`CONCLUIDA`, confirme os dois movimentos e compare a soma antes e depois.
