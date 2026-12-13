@@ -102,6 +102,18 @@ leva a mesma chave de idempotencia, por isso nunca duplica). Para isso o navegad
 laboratorio (`certutil -addstore -user Root segredos\ca.crt`); sem ela, aceita-se o aviso do certificado na
 primeira visita a cada porta.
 
+## Laboratório na interface
+
+Abra [Laboratório](https://localhost:8001/app/laboratorio.html) no ecrã de entrada ou no menu da plataforma.
+Cada separador tem controlos para repetir o ensaio durante a defesa, sem precisar de cadastrar clientes de teste.
+
+| Aspecto | Ensaio na interface |
+|---|---|
+| Transacções distribuídas | No navegador, avance pelas fases do 2PC, simule um voto NÃO ou uma queda após COMMIT, recupere o nó e confira o total. A mesma chave reapresenta a ordem e a preparação bloqueia um pedido concorrente. |
+| Técnicas de segurança | Gere uma chave descartável no navegador. Compare a assinatura RSA-PSS de uma amostra antes e depois de mudar o montante, consulte o SHA-256 e valide o HTTP 401 da API numa consulta sem JWT. |
+| Interoperabilidade | Envie uma amostra JSON. A API Python transforma-a em XML e o parceiro Java valida o contrato através de HTTPS com certificado de cliente. Compare o HTTP 200 e o HTTP 400. Esta rota de ensaio só valida o XML. |
+| Base de dados distribuída | Seleccione o identificador fictício de cada região e confirme o nó PostgreSQL e o TLS reais. Simule a queda da América e consulte novamente a Europa. O controlo da falha actua na interface. |
+
 ## Utilizacao
 
 **Swagger (OpenAPI):** <https://localhost:8001/docs> e <https://localhost:8002/docs>.

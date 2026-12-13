@@ -652,6 +652,91 @@
         ]
       }
     },
+    "/api/v1/laboratorio/interoperabilidade": {
+      "post": {
+        "tags": [
+          "laboratorio"
+        ],
+        "summary": "Ensaiar Interoperabilidade",
+        "description": "Envia uma amostra XML ao serviço Java para validação sem persistência.",
+        "operationId": "ensaiar_interoperabilidade_api_v1_laboratorio_interoperabilidade_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoEnsaioXML"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/laboratorio/fragmentos/{regiao}": {
+      "get": {
+        "tags": [
+          "laboratorio"
+        ],
+        "summary": "Ensaiar Fragmento",
+        "description": "Mede a ligação real ao fragmento regional com uma consulta de diagnóstico só de leitura.",
+        "operationId": "ensaiar_fragmento_api_v1_laboratorio_fragmentos__regiao__get",
+        "parameters": [
+          {
+            "name": "regiao",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "EU",
+                "US"
+              ],
+              "type": "string",
+              "title": "Regiao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/saude": {
       "get": {
         "tags": [
@@ -787,6 +872,30 @@
           "regiao"
         ],
         "title": "PedidoCadastro"
+      },
+      "PedidoEnsaioXML": {
+        "properties": {
+          "montante_centimos": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Montante Centimos"
+          },
+          "contrato": {
+            "type": "string",
+            "enum": [
+              "completo",
+              "sem_moeda"
+            ],
+            "title": "Contrato",
+            "default": "completo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "montante_centimos"
+        ],
+        "title": "PedidoEnsaioXML"
       },
       "PedidoExtracto": {
         "properties": {

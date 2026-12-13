@@ -1,5 +1,20 @@
 # Roteiro da demonstracao laboratorial
 
+## Demonstrações na interface
+
+Abra **Laboratório** no ecrã inicial. Cada ensaio corre com contas fictícias.
+
+1. Em **Transacções distribuídas**, escolha a falha após COMMIT e avance até ao crédito pendente.
+   Mostre o bloqueio ao testar uma ordem concorrente durante a preparação. Restabeleça a América
+   e repita a chave. Mostre a conservação do total e a ausência de um segundo movimento.
+2. Em **Técnicas de segurança**, assine a ordem de 25 EUR, verifique a amostra de 30 EUR com a
+   assinatura original e confirme que a API dá HTTP 401 sem um JWT. O ensaio RSA-PSS corre no navegador.
+3. Em **Interoperabilidade**, envie o contrato completo e depois o documento sem moeda.
+   Compare o JSON, os dois XML e os códigos HTTP 200 e 400 devolvidos pelo banco Java.
+4. Em **Base de dados distribuída**, consulte os prefixos EU e US, mostre o fragmento e o TLS,
+   active a queda simulada da América e confirme na interface que a Europa continua acessível.
+
+
 Duracao prevista: 15 a 20 minutos. Abrir dois terminais na pasta do projecto: **T1** para os comandos e
 **T2** com `docker compose logs -f coordenador` (mostra cada passo do 2PC em tempo real).
 

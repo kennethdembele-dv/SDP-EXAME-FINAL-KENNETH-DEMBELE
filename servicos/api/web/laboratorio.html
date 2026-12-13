@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Global-Scale · Laboratório</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="laboratorio.css">
+  <script src="laboratorio.js" defer></script>
+</head>
+<body>
+  <header class="lab-topo">
+    <b>Global-Scale</b>
+    <a href="/app/">Voltar à plataforma</a>
+  </header>
+  <main class="lab">
+    <header class="lab-cabecalho">
+      <h1>Laboratório de sistemas distribuídos</h1>
+      <p>Escolha um ensaio. As contas e os montantes são fictícios.</p>
+    </header>
+
+    <nav class="lab-menu" aria-label="Aspectos da demonstração">
+      <button type="button" data-ensaio="transaccoes" aria-controls="transaccoes" aria-pressed="true">Transacções distribuídas</button>
+      <button type="button" data-ensaio="seguranca" aria-controls="seguranca" aria-pressed="false">Técnicas de segurança</button>
+      <button type="button" data-ensaio="interoperabilidade" aria-controls="interoperabilidade" aria-pressed="false">Interoperabilidade</button>
+      <button type="button" data-ensaio="fragmentos" aria-controls="fragmentos" aria-pressed="false">Base de dados distribuída</button>
+    </nav>
+
+    <section id="transaccoes" class="lab-grelha" aria-labelledby="titulo-t">
+      <form id="lab-form-2pc" class="cartao">
+        <h2 id="titulo-t">Transferência Europa → América</h2>
+        <label>Cenário
+          <select id="lab-cenario">
+            <option value="normal">Confirmação normal</option>
+            <option value="aborto">América vota NÃO antes da decisão</option>
+            <option value="falha">América falha após a decisão COMMIT</option>
+          </select>
+        </label>
+        <label>Montante (EUR)<input id="lab-montante" type="number" min="0.01" max="1000" step="0.01" value="25" required></label>
+        <button id="lab-iniciar" class="botao primario">Iniciar transferência</button>
+        <div class="acoes">
+          <button id="lab-avancar" type="button" class="botao fantasma" disabled>Avançar fase</button>
+          <button id="lab-concorrente" type="button" class="botao fantasma" disabled>Testar ordem concorrente</button>
+          <button id="lab-repetir" type="button" class="botao fantasma" disabled>Repetir mesma chave</button>
+        </div>
+        <button id="lab-reset" type="button" class="botao fantasma">Repor simulação</button>
+      </form>
+      <section class="cartao">
+        <div class="cartao-topo"><h2>Coordenação 2PC</h2><span id="lab-estado" class="pill neutro" role="status">À espera de uma ordem</span></div>
+        <p class="nota" id="lab-chave"></p>
+        <div class="lab-saldos">
+          <div><b>Europa · EU-9010</b><strong id="lab-saldo-eu"></strong><span id="lab-voto-eu"></span></div>
+          <div><b>América · US-9010</b><strong id="lab-saldo-us"></strong><span id="lab-voto-us"></span></div>
+        </div>
+        <p id="lab-total" class="lab-resultado"></p>
+        <ol id="lab-diario" class="lab-diario" aria-live="polite"></ol>
+      </section>
+    </section>
+
+    <section id="seguranca" class="lab-grelha" aria-labelledby="titulo-s" hidden>
+      <section class="cartao">
+        <h2 id="titulo-s">Integridade e controlo de acesso</h2>
+        <p class="intro">Uma chave de ensaio assina uma ordem fictícia com RSA-PSS e SHA-256. Compare a mesma assinatura em dois montantes.</p>
+        <button type="button" id="lab-assinar" class="botao primario">Assinar ordem de 25 EUR</button>
+        <button type="button" id="lab-integridade" class="botao fantasma" disabled>Verificar com montante de 30 EUR</button>
+        <button type="button" id="lab-acesso" class="botao fantasma">Verificar exigência de JWT</button>
+      </section>
+      <section class="cartao">
+        <h2>Resultados da segurança</h2>
+        <p id="lab-resultado-assinatura" class="lab-resultado" role="status">Aguardando assinatura.</p>
+        <p id="lab-hash" class="lab-hash"></p>
+        <p id="lab-resultado-acesso" class="lab-resultado" role="status">Verifique a resposta da API à consulta de contas sem token.</p>
+      </section>
+    </section>
+
+    <section id="interoperabilidade" class="lab-grelha" aria-labelledby="titulo-i" hidden>
+      <form id="lab-form-xml" class="cartao">
+        <h2 id="titulo-i">API Python ↔ banco parceiro Java</h2>
+        <p class="intro">Envie JSON à API e acompanhe o pedido e a resposta XML. O parceiro valida o documento por HTTPS com certificado de cliente.</p>
+        <label>Contrato
+          <select id="lab-contrato"><option value="completo">Documento completo</option><option value="sem_moeda">Documento sem moeda</option></select>
+        </label>
+        <label>Montante (EUR)<input id="lab-valor-xml" type="number" min="0.01" max="1000" step="0.01" value="25" required></label>
+        <button class="botao primario">Enviar ao parceiro</button>
+      </form>
+      <section class="cartao">
+        <h2>Troca de mensagens</h2>
+        <p id="lab-estado-xml" class="lab-resultado" role="status">Aguardando envio.</p>
+        <h3>Entrada JSON</h3><pre id="lab-json" class="lab-codigo">—</pre>
+        <h3>Pedido XML enviado ao Java</h3><pre id="lab-xml-enviado" class="lab-codigo">—</pre>
+        <h3>Resposta XML do Java</h3><pre id="lab-xml-resposta" class="lab-codigo">—</pre>
+      </section>
+    </section>
+
+    <section id="fragmentos" class="lab-grelha" aria-labelledby="titulo-b" hidden>
+      <form id="lab-form-bd" class="cartao">
+        <h2 id="titulo-b">Roteamento por região</h2>
+        <p class="intro">O prefixo da conta determina o fragmento. Consulte uma amostra e verifique a ligação real ao PostgreSQL dessa região.</p>
+        <label>Conta fictícia
+          <select id="lab-conta"><option value="EU-9010">EU-9010 · Europa</option><option value="US-9010">US-9010 · América</option></select>
+        </label>
+        <label class="lab-check"><input type="checkbox" id="lab-bd-falha"> Simular América indisponível</label>
+        <button class="botao primario">Consultar fragmento</button>
+      </form>
+      <section class="cartao">
+        <h2>Fragmentos PostgreSQL</h2>
+        <div class="lab-saldos">
+          <div><b>Europa</b><code>db-europa</code><span>Prefixo EU</span></div>
+          <div><b>América</b><code>db-america</code><span id="lab-bd-us">Prefixo US</span></div>
+        </div>
+        <p id="lab-resultado-bd" class="lab-resultado" role="status">Aguardando consulta.</p>
+        <p id="lab-tls" class="nota"></p>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

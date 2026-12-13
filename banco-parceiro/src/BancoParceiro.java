@@ -42,6 +42,7 @@ import org.w3c.dom.Node;
  * Contrato XML sobre HTTPS (ver contrato.xsd):
  *   POST /legado/confirmacoes        recebe <confirmacaoTransferencia>, devolve <registoParceiro>
  *   GET  /legado/transferencias/{id} devolve <registoParceiro> ou <erro> (404)
+ *   POST /legado/validacao           valida o mesmo XML sem registar a transferencia
  *   GET  /saude
  * Os registos ficam num ficheiro de texto (uma linha por confirmacao), relido no arranque.
  */
@@ -95,6 +96,7 @@ public class BancoParceiro {
         });
         servidor.createContext("/saude", t -> responder(t, 200, "<saude><estado>ok</estado><registos>" + registos.size() + "</registos></saude>"));
         servidor.createContext("/legado/confirmacoes", BancoParceiro::confirmar);
+        servidor.createContext("/legado/validacao", BancoParceiro::validar);
         servidor.createContext("/legado/transferencias/", BancoParceiro::consultar);
         servidor.setExecutor(Executors.newFixedThreadPool(4));   // 4 threads de atendimento
         servidor.start();
@@ -123,17 +125,8 @@ public class BancoParceiro {
     static void confirmar(HttpExchange t) throws IOException {
         if (!autorizar(t, "coordenador")) return;
         try {
-            if (!"POST".equals(t.getRequestMethod())) { erro(t, 405, "METODO", "use POST"); return; }
-            byte[] corpo = t.getRequestBody().readNBytes(MAXIMO_BYTES + 1);
-            if (corpo.length > MAXIMO_BYTES) { erro(t, 413, "DEMASIADO_GRANDE", "pedido acima de 64 KB"); return; }
-            Map<String, String> pedido;
-            try {
-                pedido = lerPedido(corpo);
-            } catch (IllegalArgumentException e) {
-                System.out.println("Pedido recusado: " + e.getMessage());
-                erro(t, 400, "DADOS_INVALIDOS", e.getMessage());
-                return;
-            }
+            Map<String, String> pedido = lerPedidoHttp(t);
+            if (pedido == null) return;
             // Idempotente: a mesma transferencia devolve sempre o mesmo registo e a mesma referencia.
             boolean[] novo = {false};
             Map<String, String> registo = registos.computeIfAbsent(pedido.get("id"), id -> {
@@ -152,6 +145,35 @@ public class BancoParceiro {
             responder(t, novo[0] ? 201 : 200, xmlRegisto(registo));
         } catch (Exception e) {
             erro(t, 500, "ERRO_INTERNO", e.getClass().getSimpleName());
+        }
+    }
+
+    // Valida o mesmo contrato da confirmação e devolve os dados interpretados.
+    static void validar(HttpExchange t) throws IOException {
+        if (!autorizar(t, "api-1", "api-2")) return;
+        Map<String, String> pedido = lerPedidoHttp(t);
+        if (pedido == null) return;
+        responder(t, 200, "<validacaoTransferencia versao=\"1\"><id>" + escapar(pedido.get("id"))
+                + "</id><estado>VALIDADA</estado><montanteCentimos>" + escapar(pedido.get("montanteCentimos"))
+                + "</montanteCentimos></validacaoTransferencia>");
+    }
+
+    static Map<String, String> lerPedidoHttp(HttpExchange t) throws IOException {
+        if (!"POST".equals(t.getRequestMethod())) {
+            erro(t, 405, "METODO", "use POST");
+            return null;
+        }
+        byte[] corpo = t.getRequestBody().readNBytes(MAXIMO_BYTES + 1);
+        if (corpo.length > MAXIMO_BYTES) {
+            erro(t, 413, "DEMASIADO_GRANDE", "pedido acima de 64 KB");
+            return null;
+        }
+        try {
+            return lerPedido(corpo);
+        } catch (IllegalArgumentException e) {
+            System.out.println("Pedido recusado: " + e.getMessage());
+            erro(t, 400, "DADOS_INVALIDOS", e.getMessage());
+            return null;
         }
     }
 

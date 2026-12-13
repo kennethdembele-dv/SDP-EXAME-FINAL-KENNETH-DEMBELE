@@ -778,6 +778,28 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         if (CAPTURAS / nome).exists():
             captura_real(doc, nome, legenda, 15.0)
 
+    H2("4.6 Laboratório de demonstração na interface")
+    par(doc, "O menu Laboratório reúne os quatro ensaios pedidos pelo docente. Pode ser aberto no ecrã inicial "
+             "e no menu da plataforma. Os identificadores e os montantes são fictícios. As operações financeiras "
+             "com contas cadastradas têm o seu próprio fluxo e monitor.")
+    tabela(doc, "Ensaios acessíveis no navegador", ["Aspecto", "Procedimento e verificação"], [
+        ["Processamento e transacções", "Avançar o 2PC fase a fase, testar concorrência, simular aborto ou a queda após COMMIT, "
+         "recuperar o nó e repetir a chave. A interface mostra os saldos, o crédito pendente e o diário."],
+        ["Técnicas de segurança", "Assinar uma amostra no navegador com RSA-PSS, comparar o SHA-256 e mudar o montante. "
+         "A API também devolve HTTP 401 à consulta de contas sem JWT."],
+        ["Interoperabilidade", "Enviar JSON à API Python, que encaminha XML ao Java por HTTPS com certificado de cliente. "
+         "O banco valida o documento em memória e responde em XML com HTTP 200 ou 400."],
+        ["Base de dados distribuída", "Consultar a ligação PostgreSQL real escolhida pelo prefixo da conta fictícia e "
+         "ver o TLS verify-full. A interface simula a indisponibilidade da América e permite consultar a Europa."],
+    ], [4.2, 12.4])
+    for ficheiro, legenda in [
+        ("laboratorio_2pc.png", "Laboratório. Decisão COMMIT com o crédito pendente e o total da operação preservado."),
+        ("laboratorio_seguranca.png", "Laboratório. A assinatura é recusada ao mudar o montante e a consulta sem JWT recebe HTTP 401."),
+        ("laboratorio_xml.png", "Laboratório. A API Python envia XML ao parceiro Java, que aceita o contrato."),
+        ("laboratorio_fragmentos.png", "Laboratório. A Europa responde por TLS durante uma queda simulada da América."),
+    ]:
+        captura_real(doc, ficheiro, legenda, 15.0)
+
     H1("5. Parte 4: técnicas de segurança")
     H2("5.1 Cifragem do canal (TLS)")
     par(doc, "O script `seguranca/gerar_materiais.py` cria uma autoridade certificadora (CA) de laboratório e um "

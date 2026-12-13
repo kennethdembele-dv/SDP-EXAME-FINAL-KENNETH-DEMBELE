@@ -1,0 +1,51 @@
+.lab-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem max(1.25rem, calc((100vw - 72rem) / 2));
+  color: #fff;
+  background: #181733;
+}
+.lab-topo a { color: #fff; }
+.lab { max-width: 76rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 2.5rem) 3rem; }
+.lab-cabecalho {
+  padding: clamp(1.3rem, 4vw, 2.5rem);
+  border-radius: 1rem;
+  background: linear-gradient(115deg, #242047, #5145cc);
+  color: #fff;
+}
+.lab-cabecalho h1 { font-size: clamp(1.45rem, 4vw, 2.45rem); line-height: 1.15; }
+.lab-cabecalho p { margin: .75rem 0 0; }
+.lab-menu { display: grid; grid-template-columns: repeat(4, 1fr); gap: .65rem; margin: 1.25rem 0; }
+.lab-menu button {
+  text-align: left;
+  font: inherit;
+  font-weight: 650;
+  color: var(--azul);
+  background: white;
+  border: 1px solid var(--linha);
+  border-radius: .65rem;
+  padding: .8rem 1rem;
+  cursor: pointer;
+}
+.lab-menu button[aria-pressed="true"] { background: var(--azul-2); color: #fff; border-color: transparent; }
+.lab-grelha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: start; gap: 1rem; }
+.lab-grelha .cartao h2 { font-size: 1.15rem; }
+.lab-grelha h3 { margin: 0; font-size: .86rem; color: var(--azul); }
+.lab-saldos { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+.lab-saldos div { display: grid; gap: .3rem; padding: .8rem; border-radius: .6rem; background: var(--fundo); }
+.lab-saldos strong { font-size: clamp(1.15rem, 3vw, 1.65rem); color: var(--azul); }
+.lab-saldos span { color: var(--suave); }
+.lab-saldos code { justify-self: start; }
+.lab-resultado { background: var(--azul-claro); border-radius: .55rem; padding: .75rem; margin: 0; }
+.lab-diario { margin: 0; padding: 0 0 0 1.35rem; }
+.lab-diario li { padding: .32rem; border-bottom: 1px solid var(--linha); }
+.lab-hash { overflow-wrap: anywhere; font-family: var(--mono); font-size: .82rem; }
+.lab-codigo { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fundo); margin: 0; padding: .75rem; border-radius: .55rem; font-size: .8rem; }
+.lab-check { display: flex; align-items: center; gap: .5rem; }
+.lab-check input { width: auto; }
+@media (max-width: 770px) {
+  .lab-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab-grelha { grid-template-columns: minmax(0, 1fr); }
+  .lab-grelha .cartao-topo { align-items: flex-start; flex-direction: column; }
+}

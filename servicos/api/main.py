@@ -10,14 +10,17 @@ outras threads avancam. As ligacoes a BD vem de um pool partilhado e seguro entr
 """
 import concurrent.futures as cf
 import csv
+import datetime as dt
 import io
 import json
 import os
 import re
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import httpx
 import psycopg
@@ -388,6 +391,50 @@ def estado_sistema(u: tokens.Utilizador = Depends(utilizador_actual)):
             componentes.append({"nome": v[0], "tipo": v[1], "endereco": v[2], "estado": "falha", "ms": 6000,
                                 "detalhe": "sem resposta em 6 s (nó em baixo ou rede cortada)"})
     return {"instancia": INSTANCIA, "verificado_em": assinatura.agora_utc(), "componentes": componentes}
+
+
+# Os ensaios públicos usam amostras próprias e consultas sem dados de clientes.
+class PedidoEnsaioXML(BaseModel):
+    montante_centimos: int = Field(gt=0, le=100_000)
+    contrato: Literal["completo", "sem_moeda"] = "completo"
+
+
+@app.post("/api/v1/laboratorio/interoperabilidade", tags=["laboratorio"])
+def ensaiar_interoperabilidade(pedido: PedidoEnsaioXML):
+    """Envia uma amostra XML ao serviço Java para validação sem persistência."""
+    ordem = {
+        "id": str(uuid.uuid4()), "conta_origem": "EU-9010", "conta_destino": "US-9010",
+        "montante_centimos": pedido.montante_centimos, "moeda": "EUR",
+        "concluida_em": dt.datetime.now(dt.timezone.utc),
+    }
+    xml = contrato_parceiro.pedido_confirmacao(ordem)
+    if pedido.contrato == "sem_moeda":
+        raiz = ET.fromstring(xml)
+        raiz.remove(raiz.find("moeda"))
+        xml = ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
+    try:
+        resposta = parceiro.post("/legado/validacao", content=xml, headers={"Content-Type": "application/xml"})
+    except httpx.TransportError as e:
+        raise HTTPException(503, "Banco parceiro indisponível para o ensaio.") from e
+    if resposta.status_code not in (200, 400) or not resposta.headers.get("Content-Type", "").startswith("application/xml"):
+        raise HTTPException(502, "O parceiro devolveu uma resposta inesperada.")
+    return {
+        "enviado": xml.decode("utf-8"), "recebido": resposta.text, "http_parceiro": resposta.status_code,
+        "api": INSTANCIA, "parceiro": resposta.headers.get("X-Servico", "banco-parceiro"),
+    }
+
+
+@app.get("/api/v1/laboratorio/fragmentos/{regiao}", tags=["laboratorio"])
+def ensaiar_fragmento(regiao: Literal["EU", "US"]):
+    """Mede a ligação real ao fragmento regional com uma consulta de diagnóstico só de leitura."""
+    no = config.PREFIXOS[regiao]
+    inicio = time.perf_counter()
+    linhas = consultar(no, "SELECT current_database(), ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+    if not linhas or not linhas[0][1]:
+        raise HTTPException(503, "A ligação ao fragmento não apresentou TLS.")
+    base, _, versao = linhas[0]
+    return {"regiao": regiao, "no": f"db-{no}", "base": base, "tls": versao,
+            "validacao_certificado": "verify-full", "tempo_ms": round((time.perf_counter() - inicio) * 1000)}
 
 
 @app.get("/app/config.js", include_in_schema=False)

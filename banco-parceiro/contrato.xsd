@@ -49,6 +49,18 @@
     </xs:complexType>
   </xs:element>
 
+  <!-- Resposta sem persistencia: POST /legado/validacao -->
+  <xs:element name="validacaoTransferencia">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="id" type="Uuid"/>
+        <xs:element name="estado" type="xs:string" fixed="VALIDADA"/>
+        <xs:element name="montanteCentimos" type="xs:positiveInteger"/>
+      </xs:sequence>
+      <xs:attribute name="versao" type="xs:string" fixed="1" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
   <!-- Erro (400, 404, 405, 413, 500) -->
   <xs:element name="erro">
     <xs:complexType>
