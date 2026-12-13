@@ -233,3 +233,5 @@ elemento("lab-form-bd").addEventListener("submit", (evento) => {
     escrever("lab-tls", `Consulta real ao PostgreSQL · base ${dados.base} · ${dados.tls} · ${dados.validacao_certificado} · ${dados.tempo_ms} ms`);
   });
 });
+
+document.querySelector(".lab").inert = false;
