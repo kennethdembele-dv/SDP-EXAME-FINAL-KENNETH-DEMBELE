@@ -77,7 +77,7 @@ pools_preparar = {no: AsyncNullConnectionPool(bd.dsn_no(no, "gs_transaccoes", _s
                                               open=False, kwargs={"autocommit": True}) for no in config.NOS}
 pools_decidir = {no: AsyncNullConnectionPool(bd.dsn_no(no, "gs_transaccoes", _senha), max_size=3, timeout=5,
                                              open=False, kwargs={"autocommit": True}) for no in config.NOS}
-cliente_parceiro = httpx.AsyncClient(base_url=config.BANCO_PARCEIRO_URL, verify=config.contexto_tls_cliente(),
+cliente_parceiro = httpx.AsyncClient(base_url=config.BANCO_PARCEIRO_URL, verify=config.contexto_tls_cliente("coordenador"),
                                      timeout=httpx.Timeout(5, connect=3))
 
 # Estado em memoria. So e usado pela thread do ciclo de eventos asyncio, por isso nao precisa de lock.
@@ -231,6 +231,10 @@ async def preparar(no: str, t: dict, operacoes: list) -> Falha | None:
                     await c.execute(sql.SQL("SET LOCAL lock_timeout = {}").format(sql.Literal(LOCK_TIMEOUT)))
                     for tipo, conta, contraparte in sorted(operacoes, key=lambda o: o[1]):   # ordem fixa
                         await _operacao(c, t, tipo, conta, contraparte)
+                    # O registo central fica durável antes de enviar PREPARE.
+                    # O lock de sessão ordena o PREPARE e a pesquisa feita no ABORT.
+                    await estado_participante(t["id"], no, "A_PREPARAR")
+                    await bloquear_gid(c, gid)
                     enviado = True
                     await c.execute(sql.SQL("PREPARE TRANSACTION {}").format(sql.Literal(gid)))
                 except Exception:
@@ -254,6 +258,7 @@ async def preparar(no: str, t: dict, operacoes: list) -> Falha | None:
         await estado_participante(t["id"], no, estado)
         await evento(t["id"], "SEM_RESPOSTA_PREPARACAO", f"{no}: {type(e).__name__} (estado {estado})")
         return Falha(no, "NO_INDISPONIVEL", f"o no {no} nao respondeu durante a preparacao")
+    await ponto(f"apos_prepare_{no}", t["id"])
     await estado_participante(t["id"], no, "PREPARADO")
     await evento(t["id"], "PREPARADO", f"{no}: PREPARE TRANSACTION '{gid}'")
     return None
@@ -278,15 +283,24 @@ async def decidir(tid, decisao: str, codigo: str | None = None, motivo: str | No
     return (await carregar(tid))["decisao"]          # ja estava decidida: mantem-se
 
 
+async def bloquear_gid(c, gid: str) -> None:
+    # Lock de sessão: uma transacção preparada mantém locks de transacção.
+    # A ligação dedicada do NullConnectionPool é fechada quando sai do contexto.
+    await c.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (gid,))
+
+
 async def _aplicar_no(tid, decisao: str, p: dict) -> bool:
     """Aplica a decisao num participante. Devolve False se o no nao respondeu (fica pendente)."""
     no, gid = p["no"], p["gid"]
-    if p["estado"] in ("CONFIRMADO", "DESFEITO") or (decisao == "ABORT" and p["estado"] in ("NAO_PREPARADO", "POR_PREPARAR")):
-        return True                                  # nada a fazer neste no (nunca preparou)
+    if p["estado"] in ("CONFIRMADO", "DESFEITO") or (decisao == "ABORT" and p["estado"] == "NAO_PREPARADO"):
+        return True
     await ponto(f"antes_{'commit' if decisao == 'COMMIT' else 'rollback'}_{no}", tid)
     try:
         async with asyncio.timeout(TIMEOUT_DECIDIR_S):
             async with pools_decidir[no].connection() as c:
+                if decisao == "ABORT":
+                    # Inclui POR_PREPARAR de instalações anteriores à revisão.
+                    await bloquear_gid(c, gid)
                 preparada = await (await c.execute("SELECT 1 FROM pg_prepared_xacts WHERE gid = %s",
                                                    (gid,))).fetchone()
                 if preparada:
@@ -304,7 +318,9 @@ async def _aplicar_no(tid, decisao: str, p: dict) -> bool:
         return False
     novo = "CONFIRMADO" if decisao == "COMMIT" else "DESFEITO"
     await estado_participante(tid, no, novo)
-    await evento(tid, novo, f"{no}: {'COMMIT' if decisao == 'COMMIT' else 'ROLLBACK'} PREPARED '{gid}'")
+    detalhe = (f"{'COMMIT' if decisao == 'COMMIT' else 'ROLLBACK'} PREPARED '{gid}'"
+               if preparada else f"nenhuma preparação pendente para '{gid}'")
+    await evento(tid, novo, f"{no}: {detalhe}")
     return True
 
 
@@ -381,7 +397,7 @@ async def recuperar(arranque: bool = False) -> None:
 
 
 async def _orfas() -> None:
-    """Transaccoes preparadas num no sem registo no coordenador: ROLLBACK (abort presumido)."""
+    """Limpa preparações sem registo e resíduos de abortos antigos já finalizados."""
     for no, pool in pools_decidir.items():
         try:
             async with pool.connection() as c:
@@ -389,9 +405,15 @@ async def _orfas() -> None:
                     "SELECT gid FROM pg_prepared_xacts WHERE gid LIKE 'gs-%'")).fetchall()]
                 for gid in gids:
                     tid = uuid.UUID(gid[3:39])
-                    if tid not in em_curso and await carregar(tid) is None:
+                    if tid in em_curso:
+                        continue
+                    t = await carregar(tid)
+                    if t is None or (t["estado"] == "ABORTADA" and t["decisao"] == "ABORT"):
                         await c.execute(sql.SQL("ROLLBACK PREPARED {}").format(sql.Literal(gid)))
-                        log.warning("%s: transaccao preparada orfa %s desfeita", no, gid)
+                        if t is not None:
+                            await estado_participante(tid, no, "DESFEITO")
+                            await evento(tid, "DESFEITO", f"{no}: ROLLBACK PREPARED '{gid}' (resíduo antigo)")
+                        log.warning("%s: preparação residual %s desfeita", no, gid)
         except (PoolTimeout, psycopg.OperationalError, TimeoutError):
             pass                                       # no em baixo: tenta-se no proximo ciclo
 

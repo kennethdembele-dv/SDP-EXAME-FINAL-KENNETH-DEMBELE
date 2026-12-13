@@ -539,6 +539,119 @@
         }
       }
     },
+    "/api/v1/autenticacao/token": {
+      "post": {
+        "tags": [
+          "autenticacao"
+        ],
+        "summary": "Login",
+        "description": "Encaminha o login ao emissor de JWT.",
+        "operationId": "login_api_v1_autenticacao_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credenciais"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/autenticacao/cadastro": {
+      "post": {
+        "tags": [
+          "autenticacao"
+        ],
+        "summary": "Cadastrar",
+        "description": "Abre uma conta regional EUR e devolve o identificador de login.",
+        "operationId": "cadastrar_api_v1_autenticacao_cadastro_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoCadastro"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClienteCadastrado"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Utilizador já cadastrado na região"
+          },
+          "503": {
+            "description": "Serviço ou fragmento indisponível"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sistema/estado": {
+      "get": {
+        "tags": [
+          "sistema"
+        ],
+        "summary": "Estado Sistema",
+        "description": "Estado de cada componente visto por esta instancia (painel da interface Web).",
+        "operationId": "estado_sistema_api_v1_sistema_estado_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/saude": {
       "get": {
         "tags": [
@@ -561,6 +674,70 @@
   },
   "components": {
     "schemas": {
+      "ClienteCadastrado": {
+        "properties": {
+          "utilizador": {
+            "type": "string",
+            "title": "Utilizador"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "regiao": {
+            "type": "string",
+            "enum": [
+              "EU",
+              "US"
+            ],
+            "title": "Regiao"
+          },
+          "conta": {
+            "type": "string",
+            "title": "Conta"
+          },
+          "moeda": {
+            "type": "string",
+            "title": "Moeda"
+          },
+          "saldo_centimos": {
+            "type": "integer",
+            "title": "Saldo Centimos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "utilizador",
+          "nome",
+          "regiao",
+          "conta",
+          "moeda",
+          "saldo_centimos"
+        ],
+        "title": "ClienteCadastrado"
+      },
+      "Credenciais": {
+        "properties": {
+          "utilizador": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Utilizador"
+          },
+          "palavra_passe": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Palavra Passe"
+          }
+        },
+        "type": "object",
+        "required": [
+          "utilizador",
+          "palavra_passe"
+        ],
+        "title": "Credenciais"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -573,6 +750,43 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "PedidoCadastro": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Nome"
+          },
+          "utilizador": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{2,23}$",
+            "title": "Utilizador"
+          },
+          "palavra_passe": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Palavra Passe"
+          },
+          "regiao": {
+            "type": "string",
+            "enum": [
+              "EU",
+              "US"
+            ],
+            "title": "Regiao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome",
+          "utilizador",
+          "palavra_passe",
+          "regiao"
+        ],
+        "title": "PedidoCadastro"
       },
       "PedidoExtracto": {
         "properties": {

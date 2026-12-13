@@ -1,0 +1,29 @@
+﻿2026-12-05T22:27:38.8969262+02:00
+Docker Desktop 29.9.3 /var/lib/docker
+gs-rev-b-banco-parceiro-1 Up 57 seconds (healthy)
+gs-rev-b-api-2-1 Up 38 seconds (healthy)
+gs-rev-b-db-america-1 Up 50 seconds (healthy)
+gs-rev-a-coordenador-1 Up About a minute (healthy)
+gs-rev-a-api-1-1 Up About a minute (healthy)
+gs-rev-a-auth-1 Up About a minute (healthy)
+gs-rev-a-db-europa-1 Up About a minute (healthy)
+gs-rev-a-db-coordenador-1 Up About a minute (healthy)
+gs-rev-a-nfs-1 Exited (0) 9 seconds ago
+gs-rev-a_dados-coordenador local /var/lib/docker/volumes/gs-rev-a_dados-coordenador/_data null
+gs-rev-a_dados-europa local /var/lib/docker/volumes/gs-rev-a_dados-europa/_data null
+gs-rev-a_dfs local /var/lib/docker/volumes/gs-rev-a_dfs/_data {"device":":/dfs","o":"addr=127.0.0.1,rw,nfsvers=4.0,port=2049,soft,timeo=50,retrans=2","type":"nfs"}
+gs-rev-a_espera-api-1 local /var/lib/docker/volumes/gs-rev-a_espera-api-1/_data null
+gs-rev-a_espera-coordenador local /var/lib/docker/volumes/gs-rev-a_espera-coordenador/_data null
+gs-rev-a_nfs-exportacao local /var/lib/docker/volumes/gs-rev-a_nfs-exportacao/_data null
+gs-rev-b_dados-america local /var/lib/docker/volumes/gs-rev-b_dados-america/_data null
+gs-rev-b_dados-parceiro local /var/lib/docker/volumes/gs-rev-b_dados-parceiro/_data null
+gs-rev-b_dfs local /var/lib/docker/volumes/gs-rev-b_dfs/_data {"device":":/dfs","o":"addr=127.0.0.1,rw,nfsvers=4.0,port=2049,soft,timeo=50,retrans=2","type":"nfs"}
+gs-rev-b_espera-api-2 local /var/lib/docker/volumes/gs-rev-b_espera-api-2/_data null
+
+
+FullName : D:\Docker\Dados\DockerDesktop.vhdx
+Length   : 3278897152
+
+
+
+D:\Docker\Dados

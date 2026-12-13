@@ -1,65 +1,46 @@
 #!/usr/bin/env python3
 """Gera o relatorio tecnico em Word (docs/Relatorio_Tecnico_Global-Scale.docx).
 
+    python -m pip install python-docx cairosvg
     python docs/relatorio/gerar_relatorio.py
     powershell -ExecutionPolicy Bypass -File docs/relatorio/exportar_pdf.ps1
 
 As evidencias de evidencias/*.json (gravadas por testes/cenarios.py) e as capturas de ecra reais de
 docs/relatorio/capturas/ (feitas por capturar_ecra.py) entram automaticamente.
 """
-import datetime as dt
-import html
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
-import time
 
+import cairosvg
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_TAB_ALIGNMENT, WD_TAB_LEADER
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from word import (AZUL, caixa, campo, codigo, configurar_estilos, contorno_primeira_pagina,  # noqa: E402
-                  figura, par, tabela, topicos)
+                  figura, par, tabela as inserir_tabela, topicos)
 
 AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
 EVID = pathlib.Path(os.environ.get("GS_EVIDENCIAS", RAIZ / "evidencias"))
 CONSTRUIR = RAIZ / "docs" / "relatorio" / ".construir"
-EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-DATA = "19 de Novembro de 2026"
+DATA = os.environ.get("GS_DATA_ENTREGA", "5 de Dezembro de 2026")
 REPOSITORIO = "https://github.com/kennethdembele-dv/SDP-EXAME-FINAL-KENNETH-DEMBELE"
 
 
 # ------------------------------------------------------------------ imagens (SVG e capturas -> PNG)
-def png_de_html(conteudo_html: str, nome: str, largura: int, altura: int) -> str:
-    CONSTRUIR.mkdir(parents=True, exist_ok=True)
-    pagina = CONSTRUIR / f"{nome}.html"
-    pagina.write_text(conteudo_html, encoding="utf8")
-    png = CONSTRUIR / f"{nome}.png"
-    if png.exists():
-        png.unlink()
-    subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
-                    "--user-data-dir=" + str(CONSTRUIR / "edge"), f"--window-size={largura},{altura}",
-                    "--screenshot=" + str(png), pagina.resolve().as_uri()], capture_output=True, timeout=120)
-    for _ in range(120):           # o Edge pode devolver o controlo antes de acabar de escrever
-        if png.exists() and png.stat().st_size > 0:
-            time.sleep(0.4)
-            break
-        time.sleep(0.25)
-    return str(png)
-
-
 def png_de_svg(svg: str, nome: str, largura=1800) -> str:
     vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', svg).group(1).split()]
     altura = int(largura * vb[3] / vb[2])
-    svg = svg.replace("<svg ", f'<svg width="{largura}" height="{altura}" ', 1)
-    return png_de_html("<html><head><style>text{font-family:Calibri,'Segoe UI',sans-serif}</style></head>"
-                       f"<body style='margin:0;background:#fff;overflow:hidden'>{svg}</body></html>",
-                       nome, largura, altura)
+    png = CONSTRUIR / f"{nome}.png"
+    svg = svg.replace("<svg ", '<svg font-family="Carlito, sans-serif" ', 1)
+    cairosvg.svg2png(bytestring=svg.encode(), write_to=str(png), output_width=largura, output_height=altura)
+    return str(png)
 
 
 # ------------------------------------------------------------------ diagramas
@@ -90,9 +71,9 @@ SVG_ARQ = """<svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg">
 <path class="l" d="M620,360 C700,400 760,420 800,436"/><path class="l" d="M800,174 C900,250 900,380 880,436"/><text x="905" y="285" class="t">NFS</text>
 <path class="l" d="M140,174 L130,436" stroke-dasharray="3 3"/><text x="40" y="320" class="t">leitura (TLS)</text>
 <path class="l" d="M380,174 L180,436" stroke-dasharray="3 3"/><path class="l" d="M450,174 L360,436" stroke-dasharray="3 3"/>
-<text x="20" y="540" class="t">Linhas tracejadas finas: leituras (utilizadores, saldos, histórico) com o papel gs_leitura. Todas as ligações usam TLS;</text>
+<text x="20" y="540" class="t">Linhas tracejadas: leituras com o papel gs_leitura. HTTPS nos serviços Web, TLS no PostgreSQL e NFSv4 na rede interna.</text>
 <text x="20" y="556" class="t">o PostgreSQL recusa ligações sem TLS (hostnossl ... reject) e os clientes verificam a CA e o nome do servidor (verify-full).</text>
-<text x="20" y="580" class="t">Dois computadores: PC A = auth, api-1, coordenador, db-europa, db-coordenador, nfs; PC B = db-america, api-2, banco-parceiro.</text>
+<text x="20" y="580" class="t">Projecto A: auth, api-1, coordenador, db-europa, db-coordenador e nfs. Projecto B: db-america, api-2 e banco-parceiro.</text>
 </svg>"""
 
 SVG_2PC = """<svg viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg">
@@ -218,13 +199,115 @@ CENARIOS = {
 
 
 CAPTURAS = AQUI / "capturas"
-_figuras = [0]
+_figuras = []
+_tabelas = []
 
 
 def fig_numerada(doc, png, legenda, largura=16.0):
-    _figuras[0] += 1
-    figura(doc, str(png), f"Figura {_figuras[0]}. {legenda}", largura=largura)
-    return _figuras[0]
+    numero = len(_figuras) + 1
+    figura(doc, str(png), f"Figura {numero}. {legenda}", largura=largura)
+    _figuras.append(doc.paragraphs[-1])
+    return numero
+
+
+def tabela(doc, titulo, cabecalho, linhas, larguras):
+    p = doc.add_paragraph()
+    p.paragraph_format.keep_with_next = True
+    p.paragraph_format.space_before = Pt(5)
+    r = p.add_run(f"Tabela {len(_tabelas) + 1}. {titulo}")
+    r.italic = True
+    r.font.size = Pt(9)
+    _tabelas.append(p)
+    return inserir_tabela(doc, cabecalho, linhas, larguras)
+
+
+def titulo_pre_textual(doc, titulo, nova_pagina=True):
+    p = doc.add_paragraph()
+    p.paragraph_format.page_break_before = nova_pagina
+    p.paragraph_format.keep_with_next = True
+    r = p.add_run(titulo)
+    r.bold, r.font.size, r.font.color.rgb = True, Pt(14), AZUL
+    return p
+
+
+def folha_de_rosto(doc):
+    for texto, tamanho, antes in (
+        ("INSTITUTO SUPERIOR DE TRANSPORTES E COMUNICAÇÕES", 14, 35),
+        ("Licenciatura em Engenharia e Ciência dos Computadores", 11, 6),
+        ("Sistemas Distribuídos e Paralelos", 11, 2),
+        ("Global-Scale System", 21, 85),
+        ("Plataforma de Transacções Financeiras Distribuída e Resiliente", 13, 0),
+        ("Kenneth Dembele · LECC31", 12, 54),
+        ("Docente: Msc. Sérgio J. Sambo", 11, 26),
+        (f"Maputo, {DATA}", 11, 92),
+    ):
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(antes)
+        p.add_run(texto).font.size = Pt(tamanho)
+
+
+def indices_e_siglas(doc, antes):
+    titulos = [p for p in doc.paragraphs if p.style.name in ("Heading 1", "Heading 2")]
+    existentes = len(doc.paragraphs)
+    grupos = (
+        ("Índice geral", titulos, True),
+        ("Índice de figuras", _figuras, True),
+        ("Índice de tabelas", _tabelas, False),
+    )
+    caminho = os.environ.get("GS_PAGINAS")
+    paginas = json.loads(pathlib.Path(caminho).read_text(encoding="utf8")) if caminho else {}
+    numero = 0
+    for titulo, alvos, nova_pagina in grupos:
+        titulo_pre_textual(doc, titulo, nova_pagina)
+        for alvo in alvos:
+            numero += 1
+            nome = f"GSIndice{numero}"
+            inicio, fim = OxmlElement("w:bookmarkStart"), OxmlElement("w:bookmarkEnd")
+            inicio.set(qn("w:name"), nome)
+            for marca in (inicio, fim):
+                marca.set(qn("w:id"), str(numero))
+            alvo._p.insert(1 if alvo._p.pPr is not None else 0, inicio)
+            alvo._p.append(fim)
+            p = doc.add_paragraph(style="TOC 2" if alvo.style.name == "Heading 2" else "TOC 1")
+            p.paragraph_format.tab_stops.add_tab_stop(Cm(16.6), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+            p.add_run(alvo.text.strip().split(" Captura de ecrã")[0] + "\t")
+            campo(p, f"PAGEREF {nome} \\h", str(paginas.get(nome, "–")))
+    titulo_pre_textual(doc, "Lista de acrónimos e siglas")
+    for sigla, significado in (
+        ("2PC", "Two-Phase Commit, protocolo de confirmação em duas fases"),
+        ("ACID", "Atomicidade, Consistência, Isolamento e Durabilidade"),
+        ("API", "Interface de Programação de Aplicações"),
+        ("CA", "Autoridade Certificadora"),
+        ("CORBA", "Common Object Request Broker Architecture"),
+        ("CSV", "Comma-Separated Values"),
+        ("DFS", "Sistema de Ficheiros Distribuído"),
+        ("DNS", "Domain Name System"),
+        ("GIL", "Global Interpreter Lock"),
+        ("HTTPS", "Hypertext Transfer Protocol Secure"),
+        ("IDL", "Interface Definition Language"),
+        ("JSON", "JavaScript Object Notation"),
+        ("JWT", "JSON Web Token"),
+        ("LUKS", "Linux Unified Key Setup"),
+        ("NFS", "Network File System"),
+        ("NTP", "Network Time Protocol"),
+        ("OMA", "Object Management Architecture"),
+        ("OMG", "Object Management Group"),
+        ("ORB", "Object Request Broker"),
+        ("REST", "Representational State Transfer"),
+        ("SAN", "Subject Alternative Name"),
+        ("TLS", "Transport Layer Security"),
+        ("UTC", "Tempo Universal Coordenado"),
+        ("WAL", "Write-Ahead Log"),
+        ("XML", "Extensible Markup Language"),
+        ("XSD", "XML Schema Definition"),
+    ):
+        p = doc.add_paragraph(style="TOC 1")
+        p.paragraph_format.tab_stops.add_tab_stop(Cm(2.0))
+        p.add_run(sigla).bold = True
+        p.add_run("\t" + significado)
+    for p in doc.paragraphs[existentes:]:
+        antes._p.addprevious(p._p)
 
 
 def captura_real(doc, nome, legenda, largura=16.0):
@@ -249,75 +332,78 @@ def conteudo(doc, fig, ev):
         return h
     H2 = lambda t: doc.add_heading(t, level=2)
 
-    p = doc.add_paragraph()
-    r = p.add_run("Resumo")
-    r.bold, r.font.size, r.font.color.rgb = True, Pt(13), AZUL
-    par(doc, "Este relatório descreve o Global-Scale System, o protótipo de uma plataforma de transacções financeiras "
-             "internacionais pedido no Exame Normal Prático de Sistemas Distribuídos e Paralelos [E]. As contas estão "
-             "fragmentadas por região em dois nós PostgreSQL (Europa e América). Uma transferência entre regiões é "
-             "uma transacção distribuída coordenada pelo protocolo Two-Phase Commit (2PC), implementado sobre as "
-             "transacções preparadas do PostgreSQL, com registo durável da decisão e recuperação automática. Duas "
-             "instâncias de uma API REST validam localmente tokens JWT RS256 emitidos por um nó de autenticação e "
-             "assinam cada ordem de transferência com RSA-PSS sobre SHA-256. Um banco parceiro escrito em Java troca "
-             "mensagens XML com o sistema; a auditoria e os relatórios ficam num sistema de ficheiros distribuído NFSv4. "
-             "Todas as ligações usam TLS. O ambiente corre em Docker Compose num computador ou repartido por dois. "
-             "Os treze cenários de teste, incluindo quedas de nós e uma falha de rede durante cada fase do 2PC, foram "
-             "executados em Docker a partir de uma instalação limpa e as evidências reais estão no repositório.")
-    p = doc.add_paragraph()
-    p.paragraph_format.page_break_before = True               # o indice na sua pagina
-    r = p.add_run("Índice")
-    r.bold, r.font.size, r.font.color.rgb = True, Pt(13), AZUL
-    campo(doc.add_paragraph(), 'TOC \\o "1-2" \\h \\z \\u', "(o índice é actualizado pelo Word)")
+    titulo_pre_textual(doc, "Resumo")
+    par(doc, "O Global-Scale System é um protótipo de uma plataforma de transacções financeiras internacionais "
+             "para a Global Scale Corporation. O sistema fragmenta as contas por região em dois nós PostgreSQL "
+             "(Europa e América). O coordenador executa transferências entre regiões com o protocolo Two-Phase "
+             "Commit (2PC), usando transacções preparadas, uma decisão durável e recuperação automática. "
+             "Duas instâncias de uma API REST em Python validam tokens JWT e assinam as ordens com RSA-PSS "
+             "e SHA-256. A integração com um banco parceiro em Java usa XML sobre HTTPS. "
+             "As ligações ao PostgreSQL usam TLS e o NFSv4 partilha a auditoria e os extractos. "
+             "No ensaio original em Docker Compose, treze cenários passaram. Os testes de indisponibilidade "
+             "incluíram paragens de contentores e uma pausa do nó América durante a confirmação para simular "
+             "a falta de resposta. Após a recuperação, o total dos saldos foi de 10 600,00 EUR. "
+             "De dez pedidos simultâneos, seis foram concluídos, com uma mediana de 5,4 segundos entre os "
+             "concluídos nesse ensaio. A revisão acrescentou nomes únicos aos extractos concorrentes e um perfil "
+             "de armazenamento cifrado para os dados persistentes.")
 
     # ---------------------------------------------------------------- 1
-    H1("1. Introdução")
+    inicio = H1("1. Introdução e enquadramento teórico")
     par(doc, "A Global Scale Corporation precisa de processar transferências internacionais com alta disponibilidade, "
-             "consistência dos dados, interoperabilidade entre tecnologias e segurança [E]. O objectivo deste trabalho "
-             "é desenhar, implementar e documentar um protótipo funcional dessa infraestrutura e demonstrar, com falhas "
-             "reais provocadas durante a execução, que o dinheiro nunca sai de uma conta sem entrar na outra.")
+             "consistência dos dados, interoperabilidade entre tecnologias e segurança "
+             "(Instituto Superior de Transportes e Comunicações [ISUTC], 2026b).")
+    par(doc, "**Objectivo geral.** Desenhar, implementar e avaliar uma plataforma distribuída de transferências "
+             "financeiras que preserve os fundos após a recuperação de falhas parciais.")
+    par(doc, "**Objectivos específicos.** Configurar a rede e o NFS entre contentores Linux. Fragmentar as contas "
+             "em nós regionais e validar o 2PC, a concorrência e a recuperação. Integrar a API Python com o banco "
+             "Java e verificar o TLS, a autenticação distribuída e a integridade das ordens.")
+    par(doc, "A comparação arquitectural está na secção 2.1. O Docker Compose facilita a reprodução do ambiente "
+             "Linux e o DNS local. O PostgreSQL oferece transacções preparadas, o Python integra as operações de "
+             "rede e base de dados e o Java permite testar a interoperabilidade. A escolha das linguagens é "
+             "desenvolvida na secção 3.6.")
     par(doc, "O relatório segue as quatro partes do enunciado: arquitectura, redes e sistemas operativos (secção 2); "
              "processamento, transacções e base de dados (secção 3); interoperabilidade e serviços Web, incluindo a "
              "análise OMA/OMG (secção 4); e técnicas de segurança (secção 5). A secção 6 apresenta as evidências, a "
              "secção 7 associa cada requisito à implementação e à prova, e a secção 8 enumera as limitações.")
-    par(doc, f"O código-fonte, o Docker Compose, as configurações, as migrações, os scripts, os testes, as evidências e "
-             f"este relatório estão no repositório Git {REPOSITORIO}. O `README.md` explica a instalação, o arranque, a "
-             f"demonstração e a recuperação.")
-    tabela(doc, ["Conteúdo da disciplina [E]", "Onde é aplicado"], [
-        ["1. Redes, SO e linguagens", "Redes Docker com IP fixos e DNS; contentores Linux; Python e Java"],
-        ["2. Distribuído vs centralizado", "Secção 2.1; nós regionais, duas APIs, coordenador"],
-        ["3. Transacções distribuídas", "2PC com PREPARE TRANSACTION, recuperação, idempotência"],
-        ["4. Segurança", "TLS, JWT RS256, scrypt, assinaturas RSA-PSS/SHA-256"],
-        ["5. Interoperabilidade", "Python ↔ Java com contrato XML sobre HTTPS"],
-        ["6. Bases de dados distribuídas", "Fragmentação horizontal Europa/América"],
-        ["7. SO distribuídos", "Transparência de localização (nomes, NFS), Docker como camada de distribuição"],
-        ["8. DFS", "NFSv4 partilhado por três serviços"],
-        ["9. OMG/OMA", "Secção 4.3"],
-        ["10. Serviços Web", "API REST/JSON com OpenAPI"],
-    ], [6, 10.6])
+    par(doc, "O README explica a instalação, o arranque e a recuperação. Os anexos reúnem o link do "
+             "repositório e os ficheiros de configuração, de acordo com a estrutura e o guia do exame "
+             "(ISUTC, 2026a, 2026c).")
+    tabela(doc, "Mapeamento dos dez conteúdos da disciplina", ["Conteúdo da disciplina", "Secção", "Evidência prática"], [
+        ["1. Redes, SO e linguagens", "2.3–2.4, 3.6", "Cenários 0 e 11: redes Docker, Linux, Python e Java"],
+        ["2. Distribuído e centralizado", "2.1–2.2", "Figura 1 e cenário 8: topologia e comutação da API"],
+        ["3. Transacções distribuídas", "3.2–3.5", "Cenários 1 e 5–7: 2PC, aborto e recuperação"],
+        ["4. Segurança", "5.1–5.5", "Cenários 0, 9 e 10: TLS, JWT e RSA-PSS. Anexo B: cifragem em repouso"],
+        ["5. Interoperabilidade", "4.2", "Cenário 11: mensagens XML entre Python e Java"],
+        ["6. Bases de dados distribuídas", "3.1", "Cenário 1: contas em fragmentos Europa e América"],
+        ["7. SO distribuídos", "2.3–2.5", "Cenários 0 e 12: processos, rede e montagem NFS. Relógio na secção 2.4"],
+        ["8. DFS", "2.5", "Cenário 12: escrita, leitura e reposição de eventos no NFS"],
+        ["9. OMG/OMA", "4.3", "Comparação com DNS, OpenAPI/XSD e coordenador 2PC"],
+        ["10. Serviços Web", "4.1, 4.4", "Figura 5 (OpenAPI), cenários 1 e 11 e especificações em docs/openapi/"],
+    ], [5.1, 2.4, 9.1])
 
     # ---------------------------------------------------------------- 2
     H1("2. Parte 1: arquitectura, redes e sistemas operativos")
     H2("2.1 Sistema centralizado versus distribuído")
     par(doc, "Num sistema centralizado, um único servidor guarda todas as contas e processa todas as transferências. "
              "É mais simples (uma transacção local é ACID sem protocolo adicional), mas para uma empresa com clientes "
-             "em vários continentes traz três limitações [1]:")
+             "em vários continentes traz três limitações (Van Steen & Tanenbaum, 2023):")
     topicos(doc, [
-        "**Latência:** um cliente na América que fala com um servidor na Europa paga a viagem transatlântica (da "
-        "ordem de 80 a 150 ms por ida e volta) em cada pedido. Com nós regionais, as leituras de saldo e histórico "
-        "são servidas pelo nó da própria região.",
+        "**Latência.** Um cliente na América que fala com um servidor na Europa tem um tempo de ida e volta "
+        "transatlântico em cada pedido. O protótipo encaminha leituras de saldo e histórico para o nó "
+        "da conta. Os resultados medidos correspondem ao ambiente local da secção 6.",
         "**Ponto único de falha:** se o servidor cair, nenhum cliente opera. Na arquitectura adoptada há duas "
-        "instâncias da API (uma pode cair, cenário 8), e a queda de um nó regional só afecta as contas dessa região "
-        "(cenário 5): as transferências entre contas europeias continuam.",
+        "instâncias da API, com comutação comprovada no cenário 8. O cenário 5 demonstra o aborto seguro "
+        "quando uma transferência precisa de um nó regional indisponível. O coordenador e o NFS são pontos únicos.",
         "**Escalabilidade:** um servidor só cresce verticalmente (mais CPU e memória), até um limite físico e com "
         "custo crescente. Fragmentar os dados por região e acrescentar instâncias da API escala horizontalmente.",
     ])
     par(doc, "A distribuição tem custos que este trabalho trata explicitamente: uma transferência entre regiões "
              "passa a envolver dois nós e precisa de um protocolo de transacção distribuída (secção 3); as falhas "
              "parciais (um nó em baixo, uma mensagem perdida) passam a ser normais e têm de ser recuperadas; e há "
-             "mais superfície de ataque na rede, por isso todas as ligações usam TLS (secção 5).")
-    tabela(doc, ["Aspecto", "Centralizado", "Global-Scale (distribuído)"], [
+             "mais superfície de ataque na rede, por isso os serviços Web e o PostgreSQL usam TLS (secção 5).")
+    tabela(doc, "Comparação entre as arquitecturas", ["Aspecto", "Centralizado", "Global-Scale (distribuído)"], [
         ["Latência de leitura", "Igual para todos, alta para quem está longe", "Nó da região do cliente"],
-        ["Falha de um servidor", "Sistema todo parado", "Só a região ou a instância afectada"],
+        ["Falha de um servidor", "Sistema todo parado", "Impacto depende do nó e da operação. Coordenador e NFS únicos"],
         ["Escala", "Vertical", "Horizontal (mais nós e instâncias)"],
         ["Transferência", "Transacção local", "2PC entre dois nós (mais mensagens, bloqueio se o coordenador cair)"],
         ["Operação", "Simples", "Recuperação, idempotência, monitorização"],
@@ -325,7 +411,7 @@ def conteudo(doc, fig, ev):
 
     H2("2.2 Arquitectura implementada")
     fig_numerada(doc, fig["arq"], "Arquitectura do Global-Scale System: nós, redes, protocolos e portas.", largura=16.6)
-    tabela(doc, ["Nó", "Tecnologia", "Função"], [
+    tabela(doc, "Nós e tecnologias do protótipo", ["Nó", "Tecnologia", "Função"], [
         ["auth", "Python 3.12, FastAPI", "Nó emissor de tokens: verifica a palavra-passe e assina JWT RS256"],
         ["api-1, api-2", "Python 3.12, FastAPI", "API REST; validam o JWT localmente e assinam as ordens"],
         ["coordenador", "Python 3.12, FastAPI, asyncio", "Coordenador 2PC com estado persistente e recuperação"],
@@ -339,9 +425,9 @@ def conteudo(doc, fig, ev):
     par(doc, "O ambiente local é definido em `docker-compose.yml`. Há duas redes bridge com sub-redes fixas: a rede "
              "`frontal` (172.30.1.0/24) só tem os serviços que os clientes usam, e a rede `interna` (172.30.2.0/24) tem "
              "as bases de dados, o coordenador, o banco parceiro e o NFS. Cada contentor tem um IP fixo e é "
-             "encontrado pelo nome através do DNS interno do Docker [11]. Os certificados TLS têm esses nomes no SAN, "
+             "encontrado pelo nome através do DNS interno do Docker (Docker, s.d.-a). Os certificados TLS têm esses nomes no SAN, "
              "o que permite ao cliente verificar que fala com o servidor certo (secção 5.1).")
-    tabela(doc, ["Contentor", "IP frontal", "IP interno", "Porta", "No anfitrião"], [
+    tabela(doc, "Endereços, redes e portas do cenário local", ["Contentor", "IP frontal", "IP interno", "Porta", "No anfitrião"], [
         ["auth", "172.30.1.10", "172.30.2.50", "8000 HTTPS", "8000"],
         ["api-1 / api-2", "172.30.1.11 / .12", "172.30.2.51 / .52", "8001 / 8002 HTTPS", "8001 / 8002"],
         ["db-europa", "", "172.30.2.10", "5433 TLS", "não"],
@@ -351,14 +437,11 @@ def conteudo(doc, fig, ev):
         ["banco-parceiro", "", "172.30.2.30", "8200 HTTPS", "127.0.0.1 (testes)"],
         ["nfs", "", "172.30.2.40", "2049 NFSv4", "não"],
     ], [3.2, 3.2, 3.4, 3.4, 3.4])
-    par(doc, "Cada nó PostgreSQL usa uma porta diferente para que a mesma configuração funcione em dois computadores. "
-             "Nesse modo (`distribuido/pc-a.yml` e `pc-b.yml`), o PC A corre o nó Europa, o coordenador, a "
-             "autenticação, a api-1 e o servidor NFS, e o PC B corre o nó América, a api-2 e o banco parceiro. Os "
-             "nomes do outro computador são mapeados para o seu IP com `extra_hosts`, que acrescenta a entrada ao "
-             "`/etc/hosts` do contentor [11]: os serviços continuam a usar os mesmos nomes e a verificação TLS "
-             "continua válida. A transferência entre EU-1001 e US-2001 passa assim a envolver dois computadores "
-             "fisicamente diferentes. As instruções e os comandos para o comprovar na demonstração estão em "
-             "`docs/DOIS_COMPUTADORES.md`.")
+    par(doc, "No ensaio com dois projectos Docker (`distribuido/pc-a.yml` e `pc-b.yml`), o projecto A corre "
+             "o nó Europa, o coordenador, a autenticação, a api-1 e o NFS. O projecto B corre o nó América, a "
+             "api-2 e o banco parceiro. Cada nó PostgreSQL tem uma porta própria. O `extra_hosts` associa os "
+             "nomes dos serviços remotos ao endereço do anfitrião (Docker, s.d.-a). Os certificados continuam "
+             "a ser verificados pelos nomes próprios dos serviços. O procedimento está em `docs/DOIS_COMPUTADORES.md`.")
     ensaio = EVID / "13_ensaio_dois_pcs.md"
     if ensaio.exists():
         texto = ensaio.read_text(encoding="utf8")
@@ -366,9 +449,8 @@ def conteudo(doc, fig, ev):
                  "pelas portas publicadas (`IP_PC_A=IP_PC_B=host-gateway`), com o script `testes/ensaio_distribuido.py`. "
                  "O resultado está em `evidencias/13_ensaio_dois_pcs.md`: " +
                  ("todas as verificações passaram" if "**Resultado: PASSOU**" in texto else "há verificações por resolver") +
-                 ". O coordenador do \"PC A\" preparou e confirmou no db-america do \"PC B\" por TLS 1.3, e a api-2 do "
-                 "\"PC B\" montou o NFS do \"PC A\". O ensaio não substitui a prova física com duas máquinas, que se faz "
-                 "com o mesmo procedimento trocando `host-gateway` pelos IP reais.")
+                 ". O coordenador do projecto A preparou e confirmou no db-america do projecto B por TLS 1.3. "
+                 "A api-2 do projecto B montou o NFS do projecto A. O ensaio é uma simulação local com dois nós de BD.")
     captura_real(doc, "ambiente.png", "Contentores, imagens, portas e endereços IP nas duas redes (docker compose ps e "
                  "docker network inspect).", largura=14.0)
     captura_real(doc, "ensaio_dois_pcs.png", "Ensaio da configuração de dois computadores num só PC "
@@ -380,13 +462,19 @@ def conteudo(doc, fig, ev):
              "contentor, cerca de 1,5 GB no total, adequado a um computador académico) e liga os contentores em "
              "redes virtuais. Os dados persistentes ficam em volumes com nome (`dados-europa`, `dados-coordenador`, "
              "...), que sobrevivem à recriação dos contentores. Cada contentor tem uma verificação de saúde "
-             "(`healthcheck`) e o arranque respeita as dependências (`depends_on` com `service_healthy`) [11]. "
+             "(`healthcheck`) e o arranque respeita as dependências (`depends_on` com `service_healthy`) (Docker, s.d.-a). "
              "Do ponto de vista dos sistemas operativos distribuídos, a camada Docker oferece transparência de "
              "localização (o serviço é um nome, não uma máquina) e de migração (o mesmo contentor corre no PC A ou "
              "no PC B sem alterar o código).")
+    par(doc, "**Sincronização dos relógios.** Os contentores dos dois projectos partilham o relógio do kernel "
+             "Linux do ambiente Docker. A sincronização do relógio é responsabilidade do anfitrião ou da sua VM, "
+             "normalmente via NTP. As aplicações registam horas em UTC e usam o relógio para validar os JWT "
+             "e a janela de 120 segundos das ordens assinadas. Na revisão, os dois nós devolveram "
+             "19:14:40 UTC na comparação feita em 5 de Dezembro de 2026. O registo e o procedimento "
+             "para consultar a sincronização do anfitrião estão no anexo B.")
 
     H2("2.5 Sistema de ficheiros distribuído (NFS)")
-    par(doc, "O DFS é um servidor NFSv4 em espaço de utilizador, o NFS-Ganesha [20], que exporta `/dfs`. O volume "
+    par(doc, "O DFS é um servidor NFSv4 em espaço de utilizador, o NFS-Ganesha (NFS-Ganesha, s.d.), que exporta `/dfs`. O volume "
              "`dfs` do Docker é do tipo NFS: é montado pelo cliente NFS do kernel Linux do anfitrião Docker e "
              "aparece como `/mnt/dfs` na api-1, na api-2 e no coordenador. Guarda a auditoria (um ficheiro JSON por "
              "evento, com o identificador da transferência, a data UTC, o serviço de origem e o resultado) e os "
@@ -400,8 +488,10 @@ def conteudo(doc, fig, ev):
              "exigiria bloqueios distribuídos), cada evento é um ficheiro com nome único: "
              "`<data UTC>_<transferência>_<serviço>_<evento>_<sufixo aleatório>.json`. O ficheiro é escrito com um "
              "nome temporário, sincronizado com `fsync` e depois renomeado; o `rename` dentro da mesma pasta é "
-             "atómico, por isso um leitor vê o ficheiro completo ou não o vê. A estratégia é verificável: o cenário "
-             "12 conta os ficheiros por serviço e confirma que não ficou nenhum temporário.")
+             "atómico. Cada extracto CSV inclui um UUID no nome, preservando pedidos da mesma conta e instância "
+             "feitos no mesmo segundo. Os extractos antigos continuam legíveis. O teste unitário fixa a hora e "
+             "verifica dois ficheiros distintos. O cenário 12 revisto inclui pedidos concorrentes na api-1 e "
+             "leitura dos dois CSV na api-2. A evidência original do cenário 12 regista escrita e leitura sequenciais.")
     par(doc, "**Falhas de escrita.** Os eventos financeiros não podem perder-se nem atrasar as transferências. Por isso "
              "cada serviço grava primeiro o evento numa pasta de espera local, num volume persistente, e uma thread "
              "publica-o no DFS. Se o NFS estiver em baixo, os eventos acumulam-se na pasta de espera e são publicados "
@@ -420,7 +510,7 @@ def conteudo(doc, fig, ev):
              "região (`CHECK (id LIKE 'EU-%')`). O encaminhamento é feito pelo prefixo da conta (`config.no_da_conta`). "
              "As migrações são ficheiros SQL numerados que o PostgreSQL aplica no primeiro arranque e incluem dados "
              "fictícios de demonstração (quatro utilizadores e cinco contas, 10 600,00 EUR no total).")
-    tabela(doc, ["Tabela (nó)", "Colunas principais", "Restrições"], [
+    tabela(doc, "Esquema de dados e restrições por nó", ["Tabela (nó)", "Colunas principais", "Restrições"], [
         ["utilizadores (regional)", "id, nome, regiao, hash_palavra_passe", "regiao do fragmento"],
         ["contas (regional)", "id, titular, moeda, saldo_centimos", "saldo_centimos >= 0; id do fragmento"],
         ["movimentos (regional)", "transferencia_id, conta_id, tipo, montante_centimos, saldo_apos", "UNIQUE (transferencia_id, tipo); montante > 0"],
@@ -435,13 +525,13 @@ def conteudo(doc, fig, ev):
 
     H2("3.2 Two-Phase Commit com transacções preparadas")
     par(doc, "Uma transferência de EU-1001 para US-2001 tem de debitar um nó e creditar o outro de forma atómica. O "
-             "coordenador (`servicos/coordenador/dois_fases.py`) implementa o 2PC [1] sobre o mecanismo nativo do "
+             "coordenador (`servicos/coordenador/dois_fases.py`) implementa o 2PC (Van Steen & Tanenbaum, 2023) sobre o mecanismo nativo do "
              "PostgreSQL: `PREPARE TRANSACTION` grava no disco todo o estado da transacção, que continua a manter os "
-             "seus bloqueios e pode ser confirmada mesmo depois de uma queda do servidor [2]; `COMMIT PREPARED` e "
-             "`ROLLBACK PREPARED` terminam-na a partir de qualquer sessão do mesmo utilizador [5]; e a vista "
-             "`pg_prepared_xacts` lista as transacções preparadas e o seu identificador global (gid) [4]. O parâmetro "
+             "seus bloqueios e pode ser confirmada mesmo depois de uma queda do servidor (PostgreSQL Global Development Group, s.d.-e); `COMMIT PREPARED` e "
+             "`ROLLBACK PREPARED` terminam-na a partir de qualquer sessão do mesmo utilizador (PostgreSQL Global Development Group, s.d.-a); e a vista "
+             "`pg_prepared_xacts` lista as transacções preparadas e o seu identificador global (gid) (PostgreSQL Global Development Group, s.d.-d). O parâmetro "
              "`max_prepared_transactions` é 0 por omissão, o que desactiva a funcionalidade, e só pode ser alterado "
-             "no arranque; está configurado com 40, igual a `max_connections`, como recomenda a documentação [3].")
+             "no arranque; está configurado com 40, igual a `max_connections`, como recomenda a documentação (PostgreSQL Global Development Group, s.d.-f).")
     fig_numerada(doc, fig["2pc"], "Sequência de uma transferência com 2PC.", largura=16.6)
     topicos(doc, [
         "**Fase 1 (preparação).** Para cada participante, por uma ordem fixa (primeiro Europa, depois América): "
@@ -452,8 +542,8 @@ def conteudo(doc, fig, ev):
         "transacção local antes de enviar qualquer confirmação. O `UPDATE ... WHERE decisao IS NULL` garante que a "
         "primeira decisão é a única. Caso contrário grava ABORT.",
         "**Fase 2 (confirmação).** `COMMIT PREPARED` (ou `ROLLBACK PREPARED`) nos dois nós, em paralelo. Antes, "
-        "consulta-se `pg_prepared_xacts`: se o gid já não existir, a decisão já tinha sido aplicada, o que torna "
-        "a repetição segura.",
+        "consulta-se `pg_prepared_xacts`. Na recuperação de um COMMIT, se o gid estiver ausente, o coordenador "
+        "procura o movimento gravado antes de considerar o participante confirmado.",
     ])
     codigo(doc, '''async def preparar(no, t, operacoes):
     async with pools_preparar[no].connection() as c:          # autocommit: BEGIN e PREPARE explicitos
@@ -465,33 +555,34 @@ def conteudo(doc, fig, ev):
 
 async def decidir(tid, decisao):                                  # gravada ANTES de ser comunicada
     UPDATE transferencias SET decisao = %s, estado = 'COMMIT_DECIDIDO' WHERE id = %s AND decisao IS NULL''')
-    par(doc, "O psycopg 3 tem métodos de dois fases da DB-API (`tpc_begin`, `tpc_prepare`, `tpc_commit`) [9]; optou-se "
+    par(doc, "O psycopg 3 tem métodos de dois fases da DB-API (`tpc_begin`, `tpc_prepare`, `tpc_commit`) (Psycopg, s.d.-b); optou-se "
              "pelos comandos SQL explícitos para que cada passo do protocolo seja visível no código e nos logs dos "
              "nós PostgreSQL, onde a evidência do cenário 1 mostra os dois `PREPARE TRANSACTION` e os dois "
              "`COMMIT PREPARED`.")
 
-    H2("3.3 Como o 2PC garante as propriedades ACID")
-    tabela(doc, ["Propriedade", "Como é garantida"], [
-        ["Atomicidade", "O débito e o crédito só ficam visíveis com COMMIT PREPARED, que só é enviado depois de os dois nós "
-                        "terem preparado e de a decisão estar gravada. Qualquer voto NÃO leva a ROLLBACK PREPARED em todos."],
-        ["Consistência", "CHECK (saldo_centimos >= 0), UNIQUE (transferencia_id, tipo) e a soma constante de todos os "
-                         "saldos; a verificação global dos testes confirma 10 600,00 EUR antes e depois."],
-        ["Isolamento", "Cada participante usa uma transacção local; as linhas alteradas ficam bloqueadas até à decisão, por "
-                       "isso nenhuma leitura vê um débito sem o crédito correspondente (leituras veem o último estado confirmado)."],
+    H2("3.3 Garantias ACID e visibilidade no 2PC")
+    tabela(doc, "Garantias de transacção e visibilidade dos saldos", ["Propriedade", "Como é garantida"], [
+        ["Atomicidade da decisão", "Todos os participantes recebem a mesma decisão durável. Um voto NÃO leva ao aborto e à "
+                                  "reversão nos participantes preparados."],
+        ["Consistência", "As restrições impedem valores negativos e movimentos duplicados. Após a recuperação o total "
+                         "observado foi de 10 600,00 EUR."],
+        ["Isolamento local", "Cada participante mantém os bloqueios de escrita até aplicar a decisão. Leituras de nós "
+                            "diferentes podem observar estados confirmados em instantes diferentes."],
         ["Durabilidade", "A preparação fica no disco de cada nó (pg_twophase) e sobrevive a reinícios (cenário 6); a "
                          "decisão fica no WAL do db-coordenador, num volume persistente (cenário 7)."],
     ], [3.2, 13.4])
-    par(doc, "É isto que impede que o dinheiro saia de uma conta sem entrar na outra em caso de falha de rede: depois "
-             "de preparar, um nó já não pode decidir sozinho; e depois de a decisão COMMIT estar gravada, ela é "
-             "repetida até todos os nós a aplicarem, por mais tempo que a rede demore a voltar.")
+    par(doc, "No cenário 6, o nó Europa aplicou o COMMIT enquanto o nó América ainda estava preparado. "
+             "Enquanto dura a indisponibilidade, a transferência fica `COMMIT_DECIDIDO` e um saldo regional "
+             "pode já reflectir a alteração. Assim que o participante volta a responder, a recuperação repete "
+             "a decisão comum. O estado passa a `CONCLUIDA` após a confirmação de todos os participantes.")
 
     H2("3.4 Falhas, recuperação e bloqueio")
-    tabela(doc, ["Momento da falha", "Comportamento", "Prova"], [
+    tabela(doc, "Comportamento e evidências perante falhas", ["Momento da falha", "Comportamento", "Prova"], [
         ["Nó em baixo antes da preparação", "O primeiro nó falha (NO_INDISPONIVEL); nenhum prepara; ABORT; HTTP 503", "Cenário 5a"],
         ["Nó cai durante a preparação", "Voto NÃO; os nós já preparados fazem ROLLBACK PREPARED; HTTP 503", "Cenário 5b"],
         ["Resposta ao PREPARE perdida", "Participante INCERTO; decisão ABORT; ROLLBACK PREPARED repetido até o nó responder", "Código"],
         ["Nó cai depois da decisão", "Estado COMMIT_DECIDIDO (HTTP 202, pendente_em); a recuperação repete COMMIT PREPARED a cada 5 s", "Cenário 6a"],
-        ["Falha de rede na confirmação (nó vivo sem responder)", "COMMIT PREPARED esgota o tempo (5 s); decisão mantém-se; conclui quando a rede volta", "Cenário 6b"],
+        ["Indisponibilidade simulada durante a confirmação", "O contentor é pausado. Quando volta a responder, a recuperação aplica o COMMIT pendente", "Cenário 6b"],
         ["Coordenador cai depois da decisão", "No arranque, repete a decisão gravada nos dois nós", "Cenário 7a"],
         ["Coordenador cai antes da decisão", "Abort presumido: sem decisão gravada ninguém confirmou, logo é seguro desfazer", "Cenário 7b"],
         ["Transacção preparada sem registo", "ROLLBACK PREPARED (órfã)", "Código"],
@@ -506,10 +597,10 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "pode confirmar nem desfazer sozinho. Se o coordenador cair entre a preparação e a fase 2, as linhas "
              "envolvidas ficam bloqueadas até ele voltar: o cenário 7a mostra um `UPDATE` directo na conta EU-1002 a "
              "falhar com `lock timeout` enquanto o coordenador está em baixo. A documentação do PostgreSQL alerta "
-             "precisamente para não deixar transacções preparadas por muito tempo [2]. As condições para recuperar o "
+             "precisamente para não deixar transacções preparadas por muito tempo (PostgreSQL Global Development Group, s.d.-e). As condições para recuperar o "
              "progresso são: o registo do coordenador sobreviver (volume persistente), o coordenador voltar a "
              "arrancar e conseguir falar com os nós. O 3PC e os protocolos de consenso (Paxos, Raft) replicam o "
-             "coordenador para reduzir este bloqueio, a custo de mais mensagens [1].")
+             "coordenador para reduzir este bloqueio, a custo de mais mensagens (Van Steen & Tanenbaum, 2023).")
 
     H2("3.5 Concorrência e idempotência")
     par(doc, "**Saldo nunca negativo.** O débito é `UPDATE contas SET saldo = saldo - m WHERE id = x AND titular = u AND "
@@ -533,7 +624,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
 
     H2("3.6 Linguagem de programação e concorrência")
     par(doc, "Os serviços principais estão em Python 3.12. No CPython, o GIL garante que só uma thread executa bytecode "
-             "Python de cada vez, mas é libertado durante as operações de entrada e saída [13]. Estes serviços passam "
+             "Python de cada vez, mas é libertado durante as operações de entrada e saída (Python Software Foundation, s.d.). Estes serviços passam "
              "quase todo o tempo à espera da rede e das bases de dados, por isso a concorrência é real. A "
              "implementação usa quatro mecanismos:")
     topicos(doc, [
@@ -547,8 +638,8 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         "precisa de lock.",
         "**Conexões.** Cada serviço usa pools psycopg que limitam as ligações simultâneas por nó (os pedidos a mais "
         "esperam na fila). Escolheu-se o pool sem ligações em repouso (`NullConnectionPool`), que abre uma ligação nova "
-        "por operação [8]: um pool normal, depois de falhas seguidas, espaça as novas tentativas em backoff "
-        "exponencial [8], e o ensaio mostrou que isso deixava o coordenador sem ligação ao nó América vários segundos "
+        "por operação (Psycopg, s.d.-a): um pool normal, depois de falhas seguidas, espaça as novas tentativas em backoff "
+        "exponencial (Psycopg, s.d.-a), e o ensaio mostrou que isso deixava o coordenador sem ligação ao nó América vários segundos "
         "depois de ele voltar. O coordenador tem ainda pools separados para preparar e para decidir, para que um "
         "`COMMIT PREPARED` nunca fique à espera de uma ligação ocupada por uma preparação bloqueada.",
         "**Bloqueios.** Na base de dados: bloqueios de linha do `UPDATE`, mantidos pelas transacções preparadas até à "
@@ -567,7 +658,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "especificação OpenAPI e a interface Swagger em `/docs`. As duas instâncias são a mesma imagem com "
              "identidades diferentes (`INSTANCIA=api-1` ou `api-2`, cada uma com a sua chave de assinatura) e "
              "devolvem o cabeçalho `X-Instancia`, que mostra qual respondeu.")
-    tabela(doc, ["Método e caminho", "Descrição"], [
+    tabela(doc, "Operações REST documentadas", ["Método e caminho", "Descrição"], [
         ["POST /api/v1/autenticacao/token (auth)", "Autenticação; devolve o JWT"],
         ["GET /api/v1/contas, /contas/{id}, /contas/{id}/saldo", "Contas e saldo (só o titular)"],
         ["GET /api/v1/contas/{id}/movimentos", "Histórico"],
@@ -605,10 +696,10 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "em objectos que comunicam através de um Object Request Broker (ORB). O CORBA é a sua concretização: uma "
              "arquitectura aberta e independente de fabricantes para interoperabilidade entre sistemas diferentes, em "
              "que o ORB é o mecanismo básico pelo qual os objectos fazem pedidos de forma transparente a outros "
-             "objectos, locais ou remotos [18]. A versão mais recente da especificação é a 3.4 (2021) [18]. As "
+             "objectos, locais ou remotos (Object Management Group, 2021). A versão mais recente da especificação é a 3.4 (2021) (Object Management Group, 2021). As "
              "interfaces são descritas numa linguagem neutra (IDL), compilada para stubs e skeletons em cada "
              "linguagem, e a OMA acrescenta serviços de objectos comuns (nomes, eventos, transacções, segurança).")
-    tabela(doc, ["Conceito OMA/CORBA", "Equivalente no Global-Scale", "Diferença"], [
+    tabela(doc, "Conceitos OMG/OMA e mecanismos do protótipo", ["Conceito OMA/CORBA", "Equivalente no Global-Scale", "Diferença"], [
         ["ORB (encaminha invocações, esconde a localização)", "HTTP/HTTPS + DNS do Docker; extra_hosts em dois PCs",
          "Não há broker central: cada serviço chama o outro pelo nome"],
         ["IDL (contrato neutro)", "OpenAPI gerado pelo FastAPI; XSD do contrato XML",
@@ -617,14 +708,14 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["Naming Service", "DNS interno do Docker", "Nomes de serviços, não de objectos"],
         ["Object Transaction Service", "Coordenador 2PC com registo durável", "Implementado na aplicação, sobre o PostgreSQL"],
         ["Security Service", "TLS, JWT RS256, assinaturas RSA-PSS", "Normas Web (RFC) em vez de especificação OMG"],
-        ["Referência de objecto remoto com estado", "Pedidos sem estado com token", "REST é stateless [19]"],
+        ["Referência de objecto remoto com estado", "Pedidos sem estado com token", "REST é stateless (Fielding, 2000)"],
     ], [4.8, 5.8, 6.0])
     par(doc, "A influência é directa: a ideia de um contrato independente da linguagem (IDL) reaparece no OpenAPI e no "
              "Protocol Buffers do gRPC; a transparência de localização do ORB reaparece nos nomes de serviço, nos "
              "service meshes e nos gateways; e os serviços de objectos tornaram-se serviços de plataforma (descoberta, "
              "mensagens, identidade). As diferenças explicam a mudança: o CORBA acoplava cliente e servidor ao mesmo "
              "modelo de objectos e a um protocolo binário que atravessava mal firewalls; o REST impõe uma interface "
-             "uniforme e comunicação sem estado, em que cada pedido contém toda a informação necessária [19], o que "
+             "uniforme e comunicação sem estado, em que cada pedido contém toda a informação necessária (Fielding, 2000), o que "
              "facilita intermediários, cache e escala horizontal (as duas APIs aceitam qualquer pedido porque o token "
              "viaja em cada um). No projecto, o banco parceiro em Java integra-se sem partilhar nenhuma biblioteca com o "
              "Python: basta o contrato XML, o que num ambiente CORBA exigiria um ORB compatível dos dois lados.")
@@ -637,7 +728,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "em HTML, CSS e JavaScript sem bibliotecas externas, que usa apenas a API REST pública documentada em OpenAPI: "
              "a interface é mais um cliente do serviço Web, como o `cliente.py` ou o Swagger. O login é encaminhado pela API "
              "para o nó emissor de tokens, e a página guarda o JWT apenas durante a sessão do separador.")
-    tabela(doc, ["Vista", "Requisito do exame que demonstra"], [
+    tabela(doc, "Vistas da interface Web e requisitos demonstrados", ["Vista", "Requisito do exame que demonstra"], [
         ["Entrada", "Autenticação distribuída: JWT RS256 emitido pelo nó auth (palavra-passe com scrypt)"],
         ["Painel", "Saldos lidos nos dois fragmentos; contagem de transferências concluídas, pendentes e abortadas"],
         ["Contas", "Fragmentação por região (EU-xxxx no db-europa, US-xxxx no db-america); histórico de movimentos"],
@@ -675,18 +766,18 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "verificam o nome do servidor. A confiança nos dois computadores instala-se com `certutil` (Windows) "
              "ou `update-ca-certificates` (Linux), como descrito em `docs/DOIS_COMPUTADORES.md`.")
     par(doc, "Nos nós PostgreSQL: `ssl=on`, versão mínima TLS 1.2 e um `pg_hba.conf` com `hostssl ... scram-sha-256`, que "
-             "só aceita ligações TCP com TLS, seguido de `hostnossl ... reject`, que recusa as restantes [7]. Os "
+             "só aceita ligações TCP com TLS, seguido de `hostnossl ... reject`, que recusa as restantes (PostgreSQL Global Development Group, s.d.-c). Os "
              "clientes usam `sslmode=verify-full`, que verifica a cadeia até à CA e que o nome do servidor coincide "
-             "com o certificado, protegendo contra intermediários [6]. O cenário 0 prova as três situações: a ligação "
+             "com o certificado, protegendo contra intermediários (PostgreSQL Global Development Group, s.d.-b). O cenário 0 prova as três situações: a ligação "
              "sem TLS é recusada, a ligação ao IP (nome que não está no certificado) é recusada, e as ligações dos "
              "serviços aparecem em `pg_stat_ssl` com TLS 1.3.")
     par(doc, "O resultado está no cenário 0 (secção 6 e `evidencias/00_ambiente_rede_tls.md`).")
 
     H2("5.2 Autenticação distribuída com JWT")
     par(doc, "O serviço `auth` é o nó emissor de tokens: verifica a palavra-passe no nó regional do utilizador e emite "
-             "um JWT assinado com RS256, isto é, RSASSA-PKCS1-v1_5 com SHA-256 e chave RSA de 2048 bits [16]. O token "
+             "um JWT assinado com RS256, isto é, RSASSA-PKCS1-v1_5 com SHA-256 e chave RSA de 2048 bits (Jones, 2015). O token "
              "tem `iss` (quem o emitiu), `aud` (a quem se destina), `sub`, `regiao`, `iat`, `nbf`, `exp` (15 minutos) e "
-             "`jti` [15]. A chave privada só é montada no `auth`. As duas APIs e o coordenador recebem apenas a chave "
+             "`jti` (Jones et al., 2015). A chave privada só é montada no `auth`. As duas APIs e o coordenador recebem apenas a chave "
              "pública e validam o token de forma independente: assinatura, expiração, emissor e destinatário, com a "
              "lista de algoritmos fixa (o que recusa `none` e HS256). O cenário 9 mostra que, com o `auth` parado, a "
              "api-2 continua a aceitar um token válido; e que tokens assinados com outra chave, expirados, para outro "
@@ -695,7 +786,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
     par(doc, "Só o titular pode consultar ou movimentar uma conta: a API compara o titular com o `sub` do token (HTTP "
              "403) e o próprio `UPDATE` do débito no participante inclui `AND titular = utilizador`. O coordenador "
              "recusa ordens cujo utilizador não seja o do token. As palavras-passe são guardadas com scrypt (N=2^14, "
-             "r=8, p=5, sal aleatório de 16 bytes), uma das configurações recomendadas pela OWASP [14], e comparadas "
+             "r=8, p=5, sal aleatório de 16 bytes), uma das configurações recomendadas pela OWASP (OWASP Foundation, s.d.), e comparadas "
              "em tempo constante; um utilizador inexistente também calcula um hash, para o tempo de resposta não "
              "revelar quais os nomes válidos. Nas bases de dados, cada serviço usa um papel com o mínimo de "
              "privilégios: `gs_leitura` (só SELECT) para as APIs e a autenticação, `gs_transaccoes` para o coordenador.")
@@ -708,7 +799,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         "**SHA-256:** resume esses bytes em 32 bytes. Qualquer alteração, mesmo de um dígito no montante, produz um "
         "resumo completamente diferente (cenário 10).",
         "**RSA-PSS:** a API assina o resumo com a sua chave privada (RSASSA-PSS, esquema probabilístico com sal "
-        "aleatório [17]). O coordenador verifica com a chave pública dessa instância antes de qualquer alteração "
+        "aleatório (Moriarty et al., 2016)). O coordenador verifica com a chave pública dessa instância antes de qualquer alteração "
         "financeira; se a verificação falhar, responde 401 e regista a recusa na auditoria.",
     ])
     par(doc, "O SHA-256 garante a integridade (detecta a alteração) e a assinatura garante a autenticidade (só quem "
@@ -717,24 +808,31 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "`emitido_em` (o coordenador recusa mensagens com mais de 120 s) e a chave de idempotência (uma repetição "
              "dentro da janela devolve a transferência existente, sem a duplicar).")
     H2("5.5 Segredos e dados em repouso")
-    par(doc, "Os segredos nunca entram no repositório: `segredos/` e `.env` estão no `.gitignore`; o repositório tem o "
-             "`.env.example` e o script que gera as palavras-passe aleatórias, a CA e as chaves. No Docker, cada ficheiro "
-             "é montado como secret em `/run/secrets/<nome>` [12] e só nos serviços que precisam dele (por exemplo, só "
-             "o `auth` recebe `jwt-privada.pem`; a chave da CA não é montada em nenhum). **Medidas efectivamente "
-             "configuradas para os dados persistidos:** hash scrypt das palavras-passe; papéis com privilégios mínimos; "
-             "chaves privadas fora das imagens; volumes Docker acessíveis só ao Docker. **Não configurado:** cifragem do "
-             "disco das bases de dados e do NFS; em produção usar-se-ia BitLocker ou LUKS nos volumes, ou `pgcrypto` "
-             "para colunas sensíveis, e Kerberos (`sec=krb5p`) no NFS.")
+    par(doc, "A versão de entrega inclui `.env.example` e o script que gera palavras-passe, certificados "
+             "e chaves locais. O Docker monta apenas os segredos de que cada serviço precisa em `/run/secrets/` "
+             "(Docker, s.d.-b). O nó de autenticação recebe a chave privada do JWT. A chave privada da CA "
+             "permanece fora dos contentores. As palavras-passe dos utilizadores são protegidas por scrypt.")
+    par(doc, "A configuração `docker-compose.cifrado.yml` coloca as três bases PostgreSQL, os registos do banco "
+             "parceiro, a exportação do NFS e as três filas de auditoria numa montagem cifrada. "
+             "`scripts/compose-cifrado.sh` verifica no Linux se o destino é um ponto de montagem associado a "
+             "um dispositivo cifrado pelo sistema e prepara os directórios num projecto Compose separado. "
+             "O cliente NFS continua a usar a mesma exportação. A cifragem protege os ficheiros persistidos "
+             "com a unidade fechada. O NFS usa `sec=sys` na rede interna.")
+    par(doc, "A configuração dos oito volumes foi validada com Docker Compose. Um ensaio separado com uma "
+             "imagem LUKS em espaço de utilizador verificou a rejeição da chave errada, a ausência do "
+             "marcador de teste em claro e a recuperação integral com a chave correcta. A aplicação completa "
+             "sobre a montagem LUKS depende de um anfitrião com suporte para a desbloquear e montar. "
+             "O anexo B e `docs/ARMAZENAMENTO_CIFRADO.md` descrevem o procedimento e a evidência.")
 
+
+    par(doc, 'No Windows 10 Pro, o Hyper-V identificou D:\\Docker\\Dados\\DockerDesktop.vhdx como o disco da DockerDesktopVM. Os oito volumes persistentes ficaram na área de dados do motor. A consulta BitLocker à unidade D: indicou 0,0% cifrado, método de cifragem ausente e protecção desligada. Os dois volumes cliente montaram a mesma exportação NFSv4.')
     # ---------------------------------------------------------------- 6
     H1("6. Evidências de funcionamento")
-    par(doc, "Os cenários são executados por `python testes/cenarios.py` com o sistema em Docker. Cada um provoca falhas "
-             "reais (`docker compose stop`, `kill`, `start`, e `pause` para simular uma falha de rede em que o nó fica vivo "
-             "mas não responde), lê os saldos directamente nos nós PostgreSQL e grava um `.md` e um `.json` em "
-             "`evidencias/`. Os pontos de pausa do coordenador (`POST /laboratorio/pausa`, só com `LABORATORIO=1`) servem "
-             "apenas para escolher o momento exacto da falha. Os 13 cenários passaram a partir de um clone limpo do "
-             "repositório, com certificados e palavras-passe novos (`evidencias/REPRODUCAO_LIMPA.md`), e de novo na "
-             "execução das capturas de ecrã.")
+    par(doc, "A tabela apresenta os resultados originais de 19 de Novembro de 2026. Os treze cenários passaram "
+             "numa instalação limpa e novamente durante a recolha das capturas. Os cenários de falha usaram "
+             "`stop`, `kill` e `start`. No cenário 6b, `pause` suspendeu o contentor América para simular "
+             "a indisponibilidade. O programa `testes/cenarios.py` lê saldos nos nós PostgreSQL e guarda as "
+             "verificações em Markdown e JSON. O anexo B distingue o ensaio original das verificações da revisão.")
     prova = {
         0: "Redes, IP, DNS; TLS 1.3 nas ligações ao PostgreSQL; ligação sem TLS ou com outro nome recusada",
         1: "Débito no Europa e crédito no América; PREPARE e COMMIT PREPARED nos dois nós; referência do Java",
@@ -756,18 +854,27 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ok = f"{sum(1 for _, o in d['verificacoes'] if o)}/{len(d['verificacoes'])}" if d else "-"
         linhas.append([str(n), CENARIOS[n][0], prova[n], ("PASSOU " if d and d["passou"] else "FALHOU ") + ok if d else "-"])
     d99 = ev.get(99)
-    tabela(doc, ["#", "Cenário", "O que prova", "Resultado"], linhas, [0.8, 4.6, 8.6, 2.6])
+    tabela(doc, "Resultados dos cenários no ensaio original", ["N.º", "Cenário", "Resultado observado", "Verificações"], linhas,
+           [0.9, 4.3, 8.7, 2.7])
     if d99:
         saldos_finais = json.loads(d99["blocos"].get("Saldos finais", "{}") or "{}")
-        par(doc, "**Verificação global** (depois de cada cenário, directamente nas bases de dados): " +
+        par(doc, "**Verificação global no final da execução.** Resultado " +
                  ("PASSOU" if d99["passou"] else "FALHOU") + ". A soma de todos os saldos mantém-se em 10 600,00 EUR, "
                  "nenhum saldo é negativo, cada transferência CONCLUIDA tem exactamente um débito e um crédito, as "
                  "ABORTADA não têm movimentos e não fica nenhuma transacção preparada por resolver. Saldos finais: " +
                  ", ".join(f"{c} {v}" for c, v in saldos_finais.items()) + ".")
-    par(doc, "As capturas seguintes são de janelas reais do PowerShell no computador de desenvolvimento; as dos outros "
-             "cenários estão em `docs/relatorio/capturas/` e o detalhe completo em `evidencias/`.")
+    par(doc, "No cenário 3, seis dos dez pedidos simultâneos foram confirmados. Os seis concluídos levaram "
+             "entre 3,10 e 8,06 segundos, com uma mediana de 5,4 segundos no ambiente documentado. "
+             "As capturas seguintes mostram a recuperação do nó América e do coordenador. O anexo B "
+             "indica os ficheiros de prova por requisito.")
+    par(doc, "Na revisão, os 34 testes unitários passaram. Dois pedidos REST simultâneos devolveram extractos "
+             "distintos e a api-2 leu os dois CSV completos num ensaio com armazenamento local partilhado. "
+             "Em Docker, os dois fragmentos PostgreSQL responderam por TLS 1.3 com verificação de certificado "
+             "e nome. O registo completo está em `evidencias/REVISAO.md`.")
+    par(doc, 'A 5 de Dezembro de 2026, o cenário 12 passou as 11 verificações em 38,4 s. Os nós A e B eram dois projectos Compose no mesmo computador. Às 20:27:29 UTC, a api-1 criou dois extractos de EU-1001 com nomes distintos (HTTP 201). A api-2 leu ambos em paralelo (HTTP 200). Cada CSV no servidor NFS tinha 227 bytes e registava o saldo de 4 999,00 EUR. Durante a paragem do NFS, a transferência concluiu e oito eventos ficaram na fila do coordenador. Com o regresso do NFS, a fila esvaziou e a auditoria ficou disponível. Os CSV e os registos da execução encontram-se em evidencias/windows-20261205/.')
+
     for nome, legenda in [
-        ("cenario_06_1.png", "Cenário 6: falha do nó América e falha de rede durante a confirmação, e recuperação."),
+        ("cenario_06_1.png", "Cenário 6. Paragem e pausa do nó América durante a confirmação, seguidas de recuperação."),
         ("cenario_07_1.png", "Cenário 7: queda do coordenador com transacções pendentes (COMMIT repetido e abort presumido)."),
     ]:
         if (CAPTURAS / nome).exists():
@@ -775,13 +882,14 @@ async def decidir(tid, decisao):                                  # gravada ANTE
 
     # ---------------------------------------------------------------- 7
     H1("7. Requisitos, implementação e validação")
-    tabela(doc, ["Requisito do enunciado [E]", "Ficheiro ou configuração", "Evidência"], [
+    tabela(doc, "Rastreabilidade dos requisitos e das evidências", ["Requisito", "Ficheiro ou configuração", "Evidência"], [
         ["Limitações do centralizado", "Secção 2.1", "-"],
         ["SO modernos em contentores, IP, portas, DNS", "docker-compose.yml (networks, ipv4_address)", "Cenário 0"],
-        ["Dois computadores", "distribuido/pc-a.yml, pc-b.yml, docs/DOIS_COMPUTADORES.md", "Ensaio num PC (evidência 13); prova física manual"],
+        ["Dois nós regionais em projectos distintos", "distribuido/pc-a.yml, pc-b.yml", "Ensaio Docker local (evidência 13)"],
+        ["Sincronização de relógios", "Relógio do kernel Linux partilhado pelos contentores", "Secção 2.4 e anexo B"],
         ["DFS (NFS) para auditoria e relatórios", "nfs/, volume dfs, comum/auditoria.py", "Cenário 12"],
         ["Instruções do servidor e clientes NFS", "docs/DOIS_COMPUTADORES.md (Servidor e clientes NFS)", "-"],
-        ["Transparência e acesso concorrente no DFS", "Um ficheiro por evento, rename atómico", "Cenário 12"],
+        ["Acesso concorrente no DFS", "Um ficheiro por evento, UUID nos CSV, rename atómico", "Cenário 12 original e teste unitário da revisão"],
         ["BD fragmentada Europa/América", "bd/europa, bd/america, config.no_da_conta", "Cenário 1"],
         ["Transferência entre nós diferentes com 2PC", "coordenador/dois_fases.py", "Cenários 1, 5, 6, 7"],
         ["Falhas antes, durante a preparação e na confirmação", "preparar(), _aplicar_no(), recuperar()", "Cenários 5a, 5b, 6a, 6b"],
@@ -794,12 +902,13 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["API REST/JSON com OpenAPI", "servicos/api/main.py, /docs, docs/openapi/*.json", "Todos os cenários"],
         ["Interface gráfica Web", "servicos/api/web/ (servida em https://localhost:8001/)", "Secção 4.4"],
         ["Módulo noutra tecnologia (Java) com XML", "banco-parceiro/, comum/contrato_parceiro.py", "Cenário 11"],
-        ["Análise OMA/OMG", "Secção 4.3", "-"],
+        ["Análise OMA/OMG", "DNS, OpenAPI/XSD, 2PC", "Secção 4.3"],
         ["TLS nos serviços Web e na BD", "comum/servidor.py, bd/pg_hba.conf, comum/bd.py", "Cenário 0"],
         ["Nó emissor de tokens e validação independente", "autenticacao/main.py, comum/tokens.py", "Cenário 9"],
         ["Assinaturas/hashes nas mensagens", "comum/assinatura.py", "Cenário 10"],
-        ["Segredos fora do repositório", ".gitignore, .env.example, seguranca/gerar_materiais.py", "git status"],
-        ["Repositório Git com código, Compose e README", REPOSITORIO, "Histórico de commits"],
+        ["Cifragem em repouso", "docker-compose.cifrado.yml, scripts/compose-cifrado.sh", "Configuração e ensaio LUKS (anexo B)"],
+        ["Credenciais geradas localmente", ".gitignore, .env.example, seguranca/gerar_materiais.py", "Conteúdo do pacote revisto"],
+        ["Código, Compose e README", "Repositório de origem e pacote revisto", "Anexo A"],
         ["Demonstração: derrubar nós", "docs/ROTEIRO_DEFESA.md, testes/lab.py", "Cenários 5 a 8, 11, 12"],
     ], [5.8, 7.2, 3.6])
 
@@ -813,59 +922,89 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         "**Sem replicação dos nós regionais.** A queda de um nó impede as transferências dessa região até ele voltar. "
         "Uma réplica em streaming por região aumentaria a disponibilidade das leituras.",
         "**Uma só moeda (EUR)** e sem conversão cambial.",
-        "**Dados em repouso sem cifragem de disco** e NFS sem autenticação forte (secção 5.5).",
+        "**Protecção dos volumes.** O perfil de cifragem requer uma montagem desbloqueada no anfitrião. "
+        "Fica por validar a aplicação completa nesse perfil. O NFS usa o modo de autenticação sec=sys.",
         "**Sem balanceador de carga:** o failover é feito pelo cliente; em produção usar-se-ia um balanceador replicado.",
-        "**Dois computadores:** a configuração foi ensaiada num só computador (evidência 13); a prova com duas "
-        "máquinas físicas não foi feita e segue o procedimento de `docs/DOIS_COMPUTADORES.md`.",
+        "**Ambiente de simulação.** Os dois nós regionais foram demonstrados em contentores Docker "
+        "num único anfitrião (evidência 13).",
     ])
 
     doc.add_heading("9. Conclusão", level=1)            # na mesma pagina das limitacoes
-    par(doc, "O protótipo cumpre as quatro partes do enunciado. A transferência entre contas em nós diferentes é atómica "
-             "porque usa o 2PC sobre transacções preparadas reais, com a decisão gravada antes de ser comunicada e "
-             "repetida até todos os nós a aplicarem; os testes derrubaram cada participante e o coordenador em cada fase "
-             "e, no fim, a soma de todos os saldos manteve-se e cada transferência tinha exactamente um débito e um "
-             "crédito. O trabalho também mostrou na prática dois problemas clássicos dos sistemas distribuídos: o "
-             "bloqueio mútuo distribuído, resolvido com uma ordem global de aquisição, e o bloqueio do 2PC quando o "
-             "coordenador falha, que é o preço da consistência forte escolhida.")
+    par(doc, "A plataforma demonstrou transferências entre os fragmentos Europa e América, com interoperabilidade "
+             "Python–Java, autenticação distribuída e auditoria partilhada. Os testes originais observaram "
+             "aborto antes e durante a preparação, recuperação após falha na confirmação e reinício do "
+             "coordenador antes e depois da decisão. Ao terminar a recuperação, o total manteve-se em 10 600,00 EUR. "
+             "As dezasseis transferências concluídas tinham um débito e um crédito cada e as nove abortadas "
+             "ficaram sem movimentos. A revisão corrigiu a colisão de extractos e acrescentou a configuração "
+             "para armazenamento cifrado. Os ensaios documentam a janela de confirmação parcial e o bloqueio "
+             "de operações enquanto um participante ou o coordenador está indisponível.")
 
-    # ---------------------------------------------------------------- referencias
     H1("Referências")
     refs = [
-        "[E] ISUTC. Exame Normal Prático Laboratorial — Global-Scale System. Sistemas Distribuídos e Paralelos, LECC, 2026.",
-        "[1] M. van Steen e A. S. Tanenbaum. Distributed Systems, 4.ª ed. distributed-systems.net, 2023. https://www.distributed-systems.net/index.php/books/ds4/",
-        "[2] PostgreSQL Global Development Group. PREPARE TRANSACTION. PostgreSQL 17 Documentation. https://www.postgresql.org/docs/17/sql-prepare-transaction.html",
-        "[3] PostgreSQL 17 Documentation. Resource Consumption: max_prepared_transactions. https://www.postgresql.org/docs/17/runtime-config-resource.html",
-        "[4] PostgreSQL 17 Documentation. pg_prepared_xacts. https://www.postgresql.org/docs/17/view-pg-prepared-xacts.html",
-        "[5] PostgreSQL 17 Documentation. COMMIT PREPARED. https://www.postgresql.org/docs/17/sql-commit-prepared.html",
-        "[6] PostgreSQL 17 Documentation. libpq: SSL Support. https://www.postgresql.org/docs/17/libpq-ssl.html",
-        "[7] PostgreSQL 17 Documentation. The pg_hba.conf File. https://www.postgresql.org/docs/17/auth-pg-hba-conf.html",
-        "[8] Psycopg 3 Documentation. Connection pools. https://www.psycopg.org/psycopg3/docs/advanced/pool.html",
-        "[9] Psycopg 3 Documentation. Transactions management (two-phase commit). https://www.psycopg.org/psycopg3/docs/basic/transactions.html",
-        "[10] Docker. Install Docker Desktop on Windows. https://docs.docker.com/desktop/setup/install/windows-install/",
-        "[11] Docker. Compose file reference: services. https://docs.docker.com/reference/compose-file/services/",
-        "[12] Docker. Manage secrets securely in Docker Compose. https://docs.docker.com/compose/how-tos/use-secrets/",
-        "[13] Python Software Foundation. Glossary: global interpreter lock. https://docs.python.org/3/glossary.html",
-        "[14] OWASP. Password Storage Cheat Sheet. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
-        "[15] M. Jones, J. Bradley e N. Sakimura. RFC 7519: JSON Web Token (JWT). IETF, 2015.",
-        "[16] M. Jones. RFC 7518: JSON Web Algorithms (JWA). IETF, 2015.",
-        "[17] K. Moriarty et al. RFC 8017: PKCS #1: RSA Cryptography Specifications Version 2.2. IETF, 2016.",
-        "[18] Object Management Group. Common Object Request Broker Architecture (CORBA), versão 3.4. https://www.omg.org/spec/CORBA/",
-        "[19] R. T. Fielding. Architectural Styles and the Design of Network-based Software Architectures, cap. 5. "
-        "Universidade da Califórnia, Irvine, 2000. https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm",
-        "[20] NFS-Ganesha. https://github.com/nfs-ganesha/nfs-ganesha",
+        ("Docker. (s.d.-a). ", "Compose file reference: Services.", " https://docs.docker.com/reference/compose-file/services/"),
+        ("Docker. (s.d.-b). ", "Manage secrets securely in Docker Compose.", " https://docs.docker.com/compose/how-tos/use-secrets/"),
+        ("Fielding, R. T. (2000). ", "Architectural styles and the design of network-based software architectures.",
+         " [Tese de doutoramento, University of California, Irvine]. https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm"),
+        ("Instituto Superior de Transportes e Comunicações. (2026a). ", "Estrutura do relatório de exame prático.", " [Guia da disciplina]."),
+        ("Instituto Superior de Transportes e Comunicações. (2026b). ", "Exame normal: Prática.", " [Enunciado da disciplina]."),
+        ("Instituto Superior de Transportes e Comunicações. (2026c). ", "Exame prático: O que o docente espera ver.", " [Guia da disciplina]."),
+        ("Jones, M. (2015). ", "JSON Web Algorithms (JWA)", " (RFC 7518). Internet Engineering Task Force. https://doi.org/10.17487/RFC7518"),
+        ("Jones, M., Bradley, J., & Sakimura, N. (2015). ", "JSON Web Token (JWT)", " (RFC 7519). Internet Engineering Task Force. https://doi.org/10.17487/RFC7519"),
+        ("Moriarty, K., Kaliski, B., Jonsson, J., & Rusch, A. (2016). ", "PKCS #1: RSA cryptography specifications version 2.2",
+         " (RFC 8017). Internet Engineering Task Force. https://doi.org/10.17487/RFC8017"),
+        ("NFS-Ganesha. (s.d.). ", "NFS-Ganesha", " [Código-fonte]. GitHub. https://github.com/nfs-ganesha/nfs-ganesha"),
+        ("Object Management Group. (2021). ", "Common Object Request Broker Architecture (CORBA)", " (Versão 3.4). https://www.omg.org/spec/CORBA/"),
+        ("OWASP Foundation. (s.d.). ", "Password storage cheat sheet.", " https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"),
+        ("PostgreSQL Global Development Group. (s.d.-a). ", "COMMIT PREPARED.", " https://www.postgresql.org/docs/17/sql-commit-prepared.html"),
+        ("PostgreSQL Global Development Group. (s.d.-b). ", "Libpq: SSL support.", " https://www.postgresql.org/docs/17/libpq-ssl.html"),
+        ("PostgreSQL Global Development Group. (s.d.-c). ", "The pg_hba.conf file.", " https://www.postgresql.org/docs/17/auth-pg-hba-conf.html"),
+        ("PostgreSQL Global Development Group. (s.d.-d). ", "pg_prepared_xacts.", " https://www.postgresql.org/docs/17/view-pg-prepared-xacts.html"),
+        ("PostgreSQL Global Development Group. (s.d.-e). ", "PREPARE TRANSACTION.", " https://www.postgresql.org/docs/17/sql-prepare-transaction.html"),
+        ("PostgreSQL Global Development Group. (s.d.-f). ", "Resource consumption.", " https://www.postgresql.org/docs/17/runtime-config-resource.html"),
+        ("Psycopg. (s.d.-a). ", "Connection pools.", " https://www.psycopg.org/psycopg3/docs/advanced/pool.html"),
+        ("Psycopg. (s.d.-b). ", "Transactions management.", " https://www.psycopg.org/psycopg3/docs/basic/transactions.html"),
+        ("Python Software Foundation. (s.d.). ", "Glossary: Global interpreter lock.", " https://docs.python.org/3/glossary.html#term-global-interpreter-lock"),
+        ("Van Steen, M., & Tanenbaum, A. S. (2023). ", "Distributed systems", " (4.ª ed.). https://www.distributed-systems.net/index.php/books/ds4/"),
     ]
-    for r in refs:
+    for autor_data, titulo, fonte in refs:
         p = doc.add_paragraph()
-        p.paragraph_format.left_indent = Cm(0.6)
-        p.paragraph_format.first_line_indent = Cm(-0.6)
-        p.paragraph_format.space_after = Pt(2)
-        run = p.add_run(r)
-        run.font.size = Pt(9.5)
-    p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(8)
-    run = p.add_run(f"Todas as páginas Web foram consultadas em Novembro de 2026.")
-    run.italic = True
-    run.font.size = Pt(9)
+        p.paragraph_format.left_indent = Cm(1.27)
+        p.paragraph_format.first_line_indent = Cm(-1.27)
+        p.paragraph_format.space_after = Pt(4)
+        p.paragraph_format.line_spacing = 1.05
+        for texto, italico in ((autor_data, False), (titulo, True), (fonte, False)):
+            r = p.add_run(texto)
+            r.italic = italico
+            r.font.size = Pt(9.5)
+
+    H1("Anexos e apêndices")
+    H2("Anexo A. Código e configuração")
+    par(doc, "Repositório de origem do Global-Scale System. " + REPOSITORIO)
+    par(doc, "A revisão acompanha este relatório no pacote de código. Os ficheiros abaixo encontram-se na "
+             "pasta do projecto e descrevem o ambiente e a sua reprodução.")
+    topicos(doc, [
+        "`README.md` e `docker-compose.yml` — dependências, arranque, redes bridge, portas, volumes e DNS.",
+        "`distribuido/pc-a.yml`, `distribuido/pc-b.yml` e `docs/DOIS_COMPUTADORES.md` — ensaio em dois projectos Docker.",
+        "`nfs/ganesha.conf` e `bd/pg_hba.conf` — exportação NFSv4 e filtragem de ligações PostgreSQL.",
+        "`bd/europa/`, `bd/america/` e `bd/coordenador/` — dados e esquema dos nós do 2PC.",
+        "`docker-compose.cifrado.yml`, `scripts/compose-cifrado.sh` e `docs/ARMAZENAMENTO_CIFRADO.md` — volumes cifrados.",
+        "`docs/openapi/` e `banco-parceiro/contrato.xsd` — contratos das interfaces HTTP e XML.",
+    ])
+    H2("Anexo B. Evidências e reprodução da demonstração")
+    tabela(doc, "Ficheiros de evidência e âmbito dos ensaios", ["Verificação", "Ficheiros na pasta evidencias/"], [
+        ["Ambiente, DNS e TLS", "00_ambiente_rede_tls.md"],
+        ["Transferência normal e concorrência", "01_transferencia_sucesso.md, 03_concorrencia.md"],
+        ["Falha e recuperação do 2PC", "05_falha_na_preparacao.md, 06_falha_na_confirmacao.md, 07_reinicio_coordenador.md"],
+        ["Comutação da API, JWT e assinaturas", "08_queda_da_api.md, 09_token_e_autorizacao.md, 10_mensagem_adulterada.md"],
+        ["Python e Java em XML", "11_python_java.md"],
+        ["DFS e ensaio local em dois projectos", "12_dfs_nfs.md, 13_ensaio_dois_pcs.md"],
+        ["Verificação global e instalação limpa", "99_invariantes.md, REPRODUCAO_LIMPA.md"],
+        ["Validações efectuadas na revisão", "REVISAO.md"],
+    ], [5.7, 10.9])
+    par(doc, "O roteiro em `docs/ROTEIRO_DEFESA.md` cobre a execução bem-sucedida, o estado pendente e a "
+             "recuperação após parar e voltar a iniciar o nó América. Para a hora, o roteiro indica como "
+             "comparar o tempo UTC de dois contentores e consultar a sincronização no anfitrião.")
+    indices_e_siglas(doc, inicio)
 
 
 def main():
@@ -890,6 +1029,7 @@ def main():
     r.font.size = Pt(9)
     campo(rodape, "PAGE", "1")
     capa(doc, logo)
+    folha_de_rosto(doc)
     conteudo(doc, fig, ev)
     destino = pathlib.Path(os.environ.get("GS_RELATORIO", RAIZ / "docs" / "Relatorio_Tecnico_Global-Scale.docx"))
     doc.save(str(destino))

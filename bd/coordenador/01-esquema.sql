@@ -40,7 +40,7 @@ CREATE TABLE participantes (
     transferencia_id    UUID NOT NULL REFERENCES transferencias (id),
     no                  TEXT NOT NULL CHECK (no IN ('europa', 'america')),
     gid                 TEXT NOT NULL UNIQUE,
-    -- POR_PREPARAR | PREPARADO | NAO_PREPARADO (falhou antes de preparar) |
+    -- POR_PREPARAR | A_PREPARAR | PREPARADO | NAO_PREPARADO (falhou antes de preparar) |
     -- INCERTO (perdeu-se a resposta ao PREPARE) | CONFIRMADO | DESFEITO
     estado              TEXT NOT NULL,
     actualizado_em      TIMESTAMPTZ NOT NULL DEFAULT now(),

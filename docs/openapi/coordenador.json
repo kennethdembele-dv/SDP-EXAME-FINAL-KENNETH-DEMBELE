@@ -243,6 +243,8 @@
             "enum": [
               "antes_preparar_europa",
               "antes_preparar_america",
+              "apos_prepare_europa",
+              "apos_prepare_america",
               "apos_preparar",
               "apos_decisao",
               "antes_commit_europa",

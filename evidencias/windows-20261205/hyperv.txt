@@ -1,0 +1,2 @@
+VMName : DockerDesktopVM
+Path   : D:\Docker\Dados\DockerDesktop.vhdx

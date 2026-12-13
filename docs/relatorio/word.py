@@ -103,7 +103,10 @@ def tabela(doc, cabecalho, linhas, larguras):
     for i, h in enumerate(cabecalho):
         c = t.rows[0].cells[i]
         c.text = ""
-        r = c.paragraphs[0].add_run(h)
+        p = c.paragraphs[0]
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.space_after = Pt(1)
+        r = p.add_run(h)
         r.bold = True
         r.font.size = Pt(9.5)
         r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
@@ -147,11 +150,10 @@ def codigo(doc, texto, tamanho=8.3):
 def figura(doc, png, legenda, largura=16.6):
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.keep_with_next = True
+    p.paragraph_format.keep_together = True
     p.add_run().add_picture(png, width=Cm(largura))
-    c = doc.add_paragraph()
-    c.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = c.add_run(legenda)
+    p.add_run().add_break()
+    r = p.add_run(legenda)
     r.italic = True
     r.font.size = Pt(9)
 

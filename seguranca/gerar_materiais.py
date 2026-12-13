@@ -90,17 +90,24 @@ def criar_certificado(nome_dns, ca_chave, ca_cert):
 
 def criar_env():
     env = RAIZ / ".env"
-    if env.exists():
-        print("  .env ja existe: mantido")
-        return
+    existentes = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
+    chaves = {linha.split("=", 1)[0] for linha in existentes if "=" in linha and not linha.startswith("#")}
     modelo = (RAIZ / ".env.example").read_text(encoding="utf-8")
-    linhas = []
+    linhas = existentes.copy()
     for linha in modelo.splitlines():
-        if "=" in linha and linha.split("=", 1)[1].strip() == "trocar":
-            linha = linha.split("=", 1)[0] + "=" + secrets.token_urlsafe(18)
+        if "=" in linha and not linha.startswith("#"):
+            chave, valor = linha.split("=", 1)
+            if chave in chaves:
+                continue
+            if valor.strip() == "trocar":
+                linha = chave + "=" + secrets.token_urlsafe(18)
+        elif existentes:
+            continue
         linhas.append(linha)
-    env.write_text("\n".join(linhas) + "\n", encoding="utf-8")
-    print("  .env criado com palavras-passe aleatorias")
+    if linhas != existentes:
+        env.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+        print("  .env actualizado com os campos em falta")
+
 
 
 def main():

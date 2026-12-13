@@ -11,28 +11,59 @@
 
 <!-- ============================================================ entrada -->
 <section id="entrada" class="entrada" hidden>
-  <div class="entrada-cartao">
-    <div class="marca grande">
+  <div class="entrada-apresentacao">
+    <div class="marca">
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M6 16h20M16 3c5 4 5 22 0 26M16 3c-5 4-5 22 0 26"/></svg>
-      <div><b>Global-Scale</b><span>Plataforma de transacções financeiras distribuída</span></div>
+      <b>Global-Scale</b>
     </div>
-    <form id="form-entrada" autocomplete="on">
-      <label>Utilizador<input id="e-utilizador" name="username" required autocomplete="username" placeholder="ana"></label>
-      <label>Palavra-passe<input id="e-senha" name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
-      <button class="botao primario largo" type="submit">Entrar</button>
-      <p id="e-erro" class="erro" role="alert"></p>
-    </form>
-    <div class="demo">
-      <span>Contas de demonstração (laboratório)</span>
-      <div class="demo-lista">
-        <button type="button" data-u="ana" data-p="Ana#2026"><i class="bandeira eu">EU</i>ana</button>
-        <button type="button" data-u="bruno" data-p="Bruno#2026"><i class="bandeira eu">EU</i>bruno</button>
-        <button type="button" data-u="carlos" data-p="Carlos#2026"><i class="bandeira us">US</i>carlos</button>
-        <button type="button" data-u="diana" data-p="Diana#2026"><i class="bandeira us">US</i>diana</button>
+    <div class="entrada-destaque">
+      <p class="entrada-categoria">Plataforma financeira distribuída</p>
+      <p class="entrada-manifesto">O seu dinheiro,<br>entre regiões.</p>
+      <p class="entrada-descricao">Consulte o saldo, transfira entre a Europa e a América e acompanhe a confirmação de cada operação.</p>
+      <div class="regioes" aria-label="Regiões da plataforma">
+        <div class="regiao-no"><span>EU</span><strong>Europa</strong></div>
+        <div class="regiao-ligacao" aria-hidden="true"></div>
+        <div class="regiao-no"><span>US</span><strong>América</strong></div>
       </div>
     </div>
-    <p class="nota-seg">O login é verificado pelo nó emissor de tokens (scrypt) e devolve um JWT RS256. As APIs validam-no
-      localmente com a chave pública. Toda a comunicação usa HTTPS.</p>
+    <p class="entrada-rodape">ISUTC · Sistemas Distribuídos e Paralelos</p>
+  </div>
+  <div class="entrada-cartao">
+    <div class="entrada-alternador" role="group" aria-label="Acesso à plataforma">
+      <button type="button" id="b-entrada" aria-pressed="true">Entrar</button>
+      <button type="button" id="b-cadastro" aria-pressed="false">Criar conta</button>
+    </div>
+
+    <div id="painel-entrada">
+      <h1>Aceder à sua conta</h1>
+      <p class="nota-entrada">Introduza o seu utilizador e a palavra-passe.</p>
+      <div id="e-cadastrado" class="cadastro-confirmado" role="status" hidden></div>
+      <form id="form-entrada" autocomplete="on">
+        <label>Utilizador<input id="e-utilizador" name="username" required maxlength="64" autocomplete="username" autocapitalize="none" placeholder="ex. cliente.eu"></label>
+        <label>Palavra-passe<input id="e-senha" name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+        <p id="e-erro" class="erro" role="alert"></p>
+        <button id="e-submit" class="botao primario largo" type="submit">Entrar <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
+
+    <div id="painel-cadastro" hidden>
+      <h1>Criar a sua conta</h1>
+      <p class="nota-entrada">A conta será aberta em EUR, com saldo inicial de 0,00 €.</p>
+      <form id="form-cadastro" autocomplete="on">
+        <label>Nome completo<input id="cad-nome" name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="O seu nome"></label>
+        <div class="cadastro-linha">
+          <label>Utilizador<input id="cad-utilizador" name="username" required minlength="3" maxlength="24"
+            pattern="[A-Za-z][A-Za-z0-9_\-]{2,23}" autocomplete="username" autocapitalize="none"
+            placeholder="ex. cliente" aria-describedby="cad-identificador"></label>
+          <label>Região<select id="cad-regiao" name="region" required><option value="EU">Europa</option><option value="US">América</option></select></label>
+        </div>
+        <p id="cad-identificador" class="nota">Use 3 a 24 caracteres e comece por uma letra. O login termina em <strong id="cad-sufixo">.eu</strong>.</p>
+        <label>Palavra-passe<input id="cad-senha" name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password">
+          <small>Mínimo de 10 caracteres.</small></label>
+        <p id="cad-erro" class="erro" role="alert"></p>
+        <button id="cad-submit" class="botao primario largo" type="submit">Criar conta <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
   </div>
 </section>
 
@@ -43,12 +74,15 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M6 16h20M16 3c5 4 5 22 0 26M16 3c-5 4-5 22 0 26"/></svg>
       <div><b>Global-Scale</b><span>System</span></div>
     </div>
-    <nav id="menu">
+    <nav id="menu" aria-label="Navegação principal">
+      <span class="grupo-menu">A minha conta</span>
       <a href="#painel" data-vista="painel"><svg viewBox="0 0 24 24"><path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/></svg>Painel</a>
       <a href="#contas" data-vista="contas"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18M7 15h4"/></svg>Contas</a>
       <a href="#transferir" data-vista="transferir"><svg viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Transferir</a>
+      <span class="grupo-menu">Acompanhamento</span>
       <a href="#transferencias" data-vista="transferencias"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Monitor 2PC</a>
       <a href="#relatorios" data-vista="relatorios"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></svg>Relatórios (DFS)</a>
+      <span class="grupo-menu">Infraestrutura</span>
       <a href="#sistema" data-vista="sistema"><svg viewBox="0 0 24 24"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></svg>Estado do sistema</a>
       <a href="#seguranca" data-vista="seguranca"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Segurança</a>
     </nav>
@@ -60,7 +94,7 @@
 
   <main class="principal">
     <header class="topo">
-      <button id="b-menu" class="botao icone so-movel" aria-label="Menu">☰</button>
+      <button id="b-menu" class="botao icone so-movel" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu">☰</button>
       <h1 id="titulo-vista">Painel</h1>
       <div class="topo-info">
         <span class="pill" id="pill-instancia" title="Instância da API que respondeu ao último pedido">api-?</span>
@@ -75,11 +109,19 @@
 
     <!-- painel -->
     <section class="vista" id="v-painel">
+      <div class="painel-saldo">
+        <div>
+          <p id="p-saudacao">A sua conta</p>
+          <span>Saldo total disponível</span>
+          <strong id="k-saldo">—</strong>
+          <small id="k-contas">—</small>
+        </div>
+        <a class="botao accao-saldo" href="#transferir">Nova transferência <span aria-hidden="true">↗</span></a>
+      </div>
       <div class="kpis">
-        <div class="kpi"><span>Saldo total</span><b id="k-saldo">—</b><small id="k-contas">—</small></div>
-        <div class="kpi"><span>Transferências concluídas</span><b id="k-concluidas">—</b><small>um débito + um crédito cada</small></div>
-        <div class="kpi aviso"><span>A concluir (2PC pendente)</span><b id="k-pendentes">—</b><small>decisão gravada, à espera de um nó</small></div>
-        <div class="kpi perigo"><span>Abortadas</span><b id="k-abortadas">—</b><small>nenhum saldo alterado</small></div>
+        <div class="kpi"><span>Transferências concluídas</span><b id="k-concluidas">—</b></div>
+        <div class="kpi aviso"><span>Transferências pendentes</span><b id="k-pendentes">—</b></div>
+        <div class="kpi perigo"><span>Transferências abortadas</span><b id="k-abortadas">—</b></div>
       </div>
       <div class="grelha-2">
         <div class="cartao">
@@ -118,12 +160,7 @@
             os dois nós preparam (<code>PREPARE TRANSACTION</code>), o coordenador grava a decisão e só depois confirma.</p>
           <label>Conta de origem<select id="t-origem" required></select></label>
           <label>Conta de destino
-            <input id="t-destino" list="contas-conhecidas" required placeholder="US-2001" pattern="(EU|US)-\d{4}">
-            <datalist id="contas-conhecidas">
-              <option value="EU-1001">Ana Silva · Europa</option><option value="EU-1002">Ana Silva · Europa</option>
-              <option value="EU-1003">Bruno Costa · Europa</option><option value="US-2001">Carlos Mendes · América</option>
-              <option value="US-2002">Diana Lopes · América</option>
-            </datalist>
+            <input id="t-destino" required placeholder="EU-3000 ou US-3000" pattern="(?:EU|US)-[0-9]{4}" autocapitalize="characters" autocomplete="off">
           </label>
           <div class="destino-info" id="t-rota"></div>
           <label>Montante (EUR)<input id="t-montante" required inputmode="decimal" placeholder="125,50"></label>
@@ -209,6 +246,7 @@
           <h2 class="espaco">Medidas activas</h2>
           <ul class="lista-seg">
             <li><b>TLS/HTTPS</b> em todos os serviços Web e <b>TLS verify-full</b> nas ligações ao PostgreSQL</li>
+            <li>Certificados de cliente nas operações do parceiro Java</li>
             <li>Palavras-passe com <b>scrypt</b> e sal aleatório</li>
             <li>Autorização: só o titular consulta ou movimenta a conta</li>
             <li>Janela de 120 s e chave de idempotência contra repetições</li>
@@ -230,6 +268,7 @@
 </div>
 
 <div id="aviso" class="aviso-toast" role="status" hidden></div>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,5 @@
+conta,titular,saldo_actual,gerado_por
+EU-1001,ana,4999.00,api-1
+
+data,tipo,montante,saldo_apos,contraparte,transferencia_id
+2026-12-05T20:27:19.572243+00:00,DEBITO,1.00,4999.00,US-2001,92efdd0b-f848-456d-b4d5-0fd40d29c011

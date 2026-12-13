@@ -1,0 +1,31 @@
+# Sobrepor a docker-compose.yml num anfitriao Linux com um volume LUKS montado.
+# Usar scripts/compose-cifrado.sh para verificar a montagem antes de arrancar.
+x-bind: &bind
+  type: none
+  o: bind
+
+volumes:
+  dados-europa:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/dados-europa" }
+  dados-america:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/dados-america" }
+  dados-coordenador:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/dados-coordenador" }
+  dados-parceiro:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/dados-parceiro" }
+  nfs-exportacao:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/nfs-exportacao" }
+  espera-api-1:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/espera-api-1" }
+  espera-api-2:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/espera-api-2" }
+  espera-coordenador:
+    driver: local
+    driver_opts: { <<: *bind, device: "${GS_CIPHER_DIR:?indique a montagem LUKS}/espera-coordenador" }

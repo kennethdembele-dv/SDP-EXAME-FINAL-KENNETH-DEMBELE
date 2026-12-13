@@ -42,10 +42,12 @@ def no_da_conta(conta: str) -> str:
         raise ValueError(f"conta {conta!r} nao pertence a nenhuma regiao") from None
 
 
-def contexto_tls_cliente() -> ssl.SSLContext:
+def contexto_tls_cliente(identidade: str | None = None) -> ssl.SSLContext:
     """TLS do lado do cliente: confia so na CA do laboratorio e verifica o nome do servidor."""
     ctx = ssl.create_default_context(cafile=str(CA))
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    if identidade:
+        ctx.load_cert_chain(SEGREDOS / f"{identidade}.crt", SEGREDOS / f"{identidade}.key")
     return ctx
 
 

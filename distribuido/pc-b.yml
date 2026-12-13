@@ -35,6 +35,7 @@ services:
       POSTGRES_PASSWORD: ${PG_SENHA_ADMIN}
       PG_SENHA_LEITURA: ${PG_SENHA_LEITURA}
       PG_SENHA_TRANSACCOES: ${PG_SENHA_TRANSACCOES}
+      PG_SENHA_CADASTRO: ${PG_SENHA_CADASTRO}
     volumes:
       - dados-america:/var/lib/postgresql/data
       - ../bd/arrancar.sh:/bd/arrancar.sh:ro
@@ -42,6 +43,7 @@ services:
       - ../bd/regional/00-papeis.sh:/docker-entrypoint-initdb.d/00-papeis.sh:ro
       - ../bd/regional/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
       - ../bd/america/02-fragmento-dados.sql:/docker-entrypoint-initdb.d/02-fragmento-dados.sql:ro
+      - ../bd/regional/03-cadastro.sh:/docker-entrypoint-initdb.d/03-cadastro.sh:ro
     secrets: [ca.crt, db-america.crt, db-america.key]
     ports: ["5434:5434"]                 # coordenador, auth e api-1 (PC A) ligam-se aqui
     healthcheck:
@@ -57,7 +59,12 @@ services:
     restart: unless-stopped
     mem_limit: 192m
     extra_hosts: *remotos
-    environment: { INSTANCIA: api-2, PORTA: "8002", PG_SENHA_LEITURA: "${PG_SENHA_LEITURA}" }
+    environment:
+      INSTANCIA: api-2
+      PORTA: "8002"
+      PG_SENHA_LEITURA: ${PG_SENHA_LEITURA}
+      ORIGEM_PUBLICA: ${ORIGEM_API_B:-https://api-2:8002}
+      OUTRA_API_PUBLICA: ${ORIGEM_API_A:-https://api-1:8001}
     secrets: [ca.crt, api-2.crt, api-2.key, jwt-publica.pem, assinatura-api-2.pem]
     volumes: [dfs:/mnt/dfs, espera-api-2:/var/spool/gs-auditoria]
     ports: ["8002:8002"]
@@ -75,7 +82,7 @@ services:
     restart: unless-stopped
     mem_limit: 160m
     environment: { PORTA: "8200", KEYSTORE: /run/secrets/banco-parceiro.p12, KEYSTORE_SENHA: laboratorio }
-    secrets: [banco-parceiro.p12]
+    secrets: [banco-parceiro.p12, ca.crt]
     volumes: [dados-parceiro:/dados]
     ports: ["8200:8200"]                 # o coordenador (PC A) envia as confirmacoes
     healthcheck:

@@ -1,0 +1,16 @@
+[
+  {
+    "ficheiro": "EU-1001_20261205T202729Z_3b79063e64bc4a55b73cf985bbda2fac_api-1.csv",
+    "bytes_no_servidor": 227,
+    "sha256_servidor": "b839e2279f9efc1d5153ef9e21d77dfe527a6299f5df15c74a1de4fd1a1d6d84",
+    "sha256_http": "f098e9802a5777252c9f300bb93da8407a000e30603f3bb9f7a6447cd64b4d14",
+    "texto_igual_com_fins_de_linha_normalizados": true
+  },
+  {
+    "ficheiro": "EU-1001_20261205T202729Z_03c33318400449318f92a43febcef962_api-1.csv",
+    "bytes_no_servidor": 227,
+    "sha256_servidor": "b839e2279f9efc1d5153ef9e21d77dfe527a6299f5df15c74a1de4fd1a1d6d84",
+    "sha256_http": "f098e9802a5777252c9f300bb93da8407a000e30603f3bb9f7a6447cd64b4d14",
+    "texto_igual_com_fins_de_linha_normalizados": true
+  }
+]

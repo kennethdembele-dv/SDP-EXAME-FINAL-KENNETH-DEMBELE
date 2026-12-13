@@ -16,7 +16,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "servicos"))
 os.environ.update({"SEGREDOS": str(RAIZ / "segredos"), "SPOOL": tempfile.mkdtemp(), "DFS": tempfile.mkdtemp(),
-                   "PG_SENHA_LEITURA": "x", "PG_SENHA_TRANSACCOES": "x", "PG_SENHA_COORDENADOR": "x",
+                   "PG_SENHA_LEITURA": "x", "PG_SENHA_CADASTRO": "x", "PG_SENHA_TRANSACCOES": "x", "PG_SENHA_COORDENADOR": "x",
                    "INSTANCIA": "api-1", "PORTA": "8001"})
 destino = RAIZ / "docs" / "openapi"
 destino.mkdir(parents=True, exist_ok=True)

@@ -163,7 +163,7 @@ async def listar(chave: str | None = None, u: tokens.Utilizador = Depends(utiliz
 
 
 class Pausa(BaseModel):
-    ponto: Literal["antes_preparar_europa", "antes_preparar_america", "apos_preparar", "apos_decisao",
+    ponto: Literal["antes_preparar_europa", "antes_preparar_america", "apos_prepare_europa", "apos_prepare_america", "apos_preparar", "apos_decisao",
                    "antes_commit_europa", "antes_commit_america", "antes_rollback_europa", "antes_rollback_america"]
     segundos: float = Field(gt=0, le=60)
 

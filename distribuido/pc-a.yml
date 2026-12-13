@@ -43,6 +43,7 @@ services:
       POSTGRES_PASSWORD: ${PG_SENHA_ADMIN}
       PG_SENHA_LEITURA: ${PG_SENHA_LEITURA}
       PG_SENHA_TRANSACCOES: ${PG_SENHA_TRANSACCOES}
+      PG_SENHA_CADASTRO: ${PG_SENHA_CADASTRO}
     volumes:
       - dados-europa:/var/lib/postgresql/data
       - ../bd/arrancar.sh:/bd/arrancar.sh:ro
@@ -50,6 +51,7 @@ services:
       - ../bd/regional/00-papeis.sh:/docker-entrypoint-initdb.d/00-papeis.sh:ro
       - ../bd/regional/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
       - ../bd/europa/02-fragmento-dados.sql:/docker-entrypoint-initdb.d/02-fragmento-dados.sql:ro
+      - ../bd/regional/03-cadastro.sh:/docker-entrypoint-initdb.d/03-cadastro.sh:ro
     secrets: [ca.crt, db-europa.crt, db-europa.key]
     ports: ["5433:5433"]                 # o PC B (api-2) le saldos europeus
     healthcheck:
@@ -97,7 +99,7 @@ services:
     build: { context: .., dockerfile: servicos/Dockerfile, args: { SERVICO: autenticacao } }
     image: global-scale-autenticacao
     hostname: auth
-    environment: { INSTANCIA: auth, PG_SENHA_LEITURA: "${PG_SENHA_LEITURA}" }
+    environment: { INSTANCIA: auth, PG_SENHA_LEITURA: "${PG_SENHA_LEITURA}", PG_SENHA_CADASTRO: "${PG_SENHA_CADASTRO}" }
     secrets: [ca.crt, auth.crt, auth.key, jwt-privada.pem]
     ports: ["8000:8000"]
     healthcheck:
@@ -135,7 +137,12 @@ services:
     build: { context: .., dockerfile: servicos/Dockerfile, args: { SERVICO: api } }
     image: global-scale-api
     hostname: api-1
-    environment: { INSTANCIA: api-1, PORTA: "8001", PG_SENHA_LEITURA: "${PG_SENHA_LEITURA}" }
+    environment:
+      INSTANCIA: api-1
+      PORTA: "8001"
+      PG_SENHA_LEITURA: ${PG_SENHA_LEITURA}
+      ORIGEM_PUBLICA: ${ORIGEM_API_A:-https://api-1:8001}
+      OUTRA_API_PUBLICA: ${ORIGEM_API_B:-https://api-2:8002}
     secrets: [ca.crt, api-1.crt, api-1.key, jwt-publica.pem, assinatura-api-1.pem]
     volumes: [dfs:/mnt/dfs, espera-api-1:/var/spool/gs-auditoria]
     ports: ["8001:8001"]

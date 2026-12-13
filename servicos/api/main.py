@@ -11,6 +11,7 @@ outras threads avancam. As ligacoes a BD vem de um pool partilhado e seguro entr
 import concurrent.futures as cf
 import csv
 import io
+import json
 import os
 import re
 import time
@@ -22,12 +23,14 @@ import httpx
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import NullConnectionPool, PoolTimeout
 from pydantic import BaseModel, Field
 
 from comum import assinatura, auditoria, bd, config, contrato_parceiro, dinheiro, servidor, tokens
+
+from comum.credenciais import ClienteCadastrado, Credenciais, PedidoCadastro, proteger_validacao
 
 INSTANCIA = os.environ["INSTANCIA"]                 # api-1 ou api-2
 PORTA = int(os.environ["PORTA"])
@@ -44,10 +47,12 @@ tls = config.contexto_tls_cliente()
 # Timeout de comunicacao: se o coordenador nao responder em 30 s, o resultado fica DESCONHECIDO
 # (nao e uma decisao de abortar: a transferencia pode ter sido confirmada).
 coordenador = httpx.Client(base_url=config.COORDENADOR_URL, verify=tls, timeout=httpx.Timeout(30, connect=3))
-parceiro = httpx.Client(base_url=config.BANCO_PARCEIRO_URL, verify=tls, timeout=httpx.Timeout(5, connect=3))
+parceiro = httpx.Client(base_url=config.BANCO_PARCEIRO_URL, verify=config.contexto_tls_cliente(INSTANCIA), timeout=httpx.Timeout(5, connect=3))
 autenticacao = httpx.Client(base_url=config.AUTH_URL, verify=tls, timeout=httpx.Timeout(10, connect=3))
 OUTRA = "api-2" if INSTANCIA == "api-1" else "api-1"
 OUTRA_URL = os.environ.get("OUTRA_API_URL", f"https://{OUTRA}:{8002 if OUTRA == 'api-2' else 8001}")
+OUTRA_API_PUBLICA = os.environ.get("OUTRA_API_PUBLICA", "")
+ORIGEM_PUBLICA = os.environ.get("ORIGEM_PUBLICA", "")
 registo = auditoria.Auditoria(INSTANCIA)
 
 
@@ -65,8 +70,12 @@ app = FastAPI(title=f"Global-Scale: API financeira ({INSTANCIA})", version="1.0"
                           "Autenticacao: Bearer JWT obtido em https://localhost:8000/api/v1/autenticacao/token")
 
 
+proteger_validacao(app)
+
 # A interface Web de uma instancia pode passar para a outra (failover no navegador).
-app.add_middleware(CORSMiddleware, allow_origins=[f"https://{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (8001, 8002)],
+origens = [f"https://{h}:{p}" for h in ("localhost", "127.0.0.1") for p in (8001, 8002)]
+origens.extend(origem for origem in (ORIGEM_PUBLICA, OUTRA_API_PUBLICA) if origem)
+app.add_middleware(CORSMiddleware, allow_origins=origens,
                    allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Instancia"])
 
 
@@ -245,7 +254,7 @@ def consultar_parceiro(tid: uuid.UUID, u: tokens.Utilizador = Depends(utilizador
 
 
 # ---------------------------------------------------------------- relatorios no DFS
-NOME_RELATORIO = re.compile(r"^(EU|US)-\d{4}_\d{8}T\d{6}Z_api-[12]\.csv$")
+NOME_RELATORIO = re.compile(r"(EU|US)-\d{4}_\d{8}T\d{6}Z(?:_[0-9a-f]{32})?_api-[12]\.csv")
 
 
 class PedidoExtracto(BaseModel):
@@ -264,7 +273,8 @@ def gerar_extracto(p: PedidoExtracto, u: tokens.Utilizador = Depends(utilizador_
     w.writerow(["data", "tipo", "montante", "saldo_apos", "contraparte", "transferencia_id"])
     for m in movs:
         w.writerow([m["data"], m["tipo"], m["montante"], m["saldo_apos"], m["contraparte"], m["transferencia_id"]])
-    nome = f"{p.conta}_{assinatura.agora_utc()[:19].replace('-', '').replace(':', '')}Z_{INSTANCIA}.csv"
+    instante = assinatura.agora_utc()[:19].replace("-", "").replace(":", "")
+    nome = f"{p.conta}_{instante}Z_{uuid.uuid4().hex}_{INSTANCIA}.csv"
     try:
         auditoria._escrever_atomico(config.DFS / "relatorios" / nome, texto.getvalue().encode())
     except OSError as e:
@@ -285,7 +295,7 @@ def listar_relatorios(u: tokens.Utilizador = Depends(utilizador_actual)):
 
 @app.get("/api/v1/relatorios/{nome}", tags=["dfs"], response_class=PlainTextResponse)
 def ler_relatorio(nome: str, u: tokens.Utilizador = Depends(utilizador_actual)):
-    if not NOME_RELATORIO.match(nome):           # impede caminhos como ../../etc/passwd
+    if not NOME_RELATORIO.fullmatch(nome):
         raise HTTPException(422, "nome de relatorio invalido")
     conta_autorizada(nome[:7], u)
     try:
@@ -299,11 +309,23 @@ def ler_relatorio(nome: str, u: tokens.Utilizador = Depends(utilizador_actual)):
 
 # ---------------------------------------------------------------- interface Web
 @app.post("/api/v1/autenticacao/token", tags=["autenticacao"])
-def login(credenciais: dict):
-    """Encaminha o login para o no emissor de tokens (auth). A API nao emite tokens: so os valida.
-    Existe para a interface Web falar com uma so origem HTTPS."""
+def login(credenciais: Credenciais):
+    """Encaminha o login ao emissor de JWT."""
+    return encaminhar_autenticacao("token", credenciais)
+
+
+@app.post("/api/v1/autenticacao/cadastro", tags=["autenticacao"], status_code=201,
+          response_model=ClienteCadastrado,
+          responses={409: {"description": "Utilizador já cadastrado na região"},
+                     503: {"description": "Serviço ou fragmento indisponível"}})
+def cadastrar(pedido: PedidoCadastro):
+    """Abre uma conta regional EUR e devolve o identificador de login."""
+    return encaminhar_autenticacao("cadastro", pedido)
+
+
+def encaminhar_autenticacao(operacao: str, pedido: BaseModel):
     try:
-        r = autenticacao.post("/api/v1/autenticacao/token", json=credenciais)
+        r = autenticacao.post(f"/api/v1/autenticacao/{operacao}", json=pedido.model_dump())
     except httpx.TransportError:
         raise HTTPException(503, "servico de autenticacao indisponivel (os tokens ja emitidos continuam validos)")
     return JSONResponse(r.json(), status_code=r.status_code)
@@ -366,6 +388,12 @@ def estado_sistema(u: tokens.Utilizador = Depends(utilizador_actual)):
             componentes.append({"nome": v[0], "tipo": v[1], "endereco": v[2], "estado": "falha", "ms": 6000,
                                 "detalhe": "sem resposta em 6 s (nó em baixo ou rede cortada)"})
     return {"instancia": INSTANCIA, "verificado_em": assinatura.agora_utc(), "componentes": componentes}
+
+
+@app.get("/app/config.js", include_in_schema=False)
+def configuracao_web():
+    return Response(f"window.GS_API_ALTERNATIVA = {json.dumps(OUTRA_API_PUBLICA)};",
+                    media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 WEB = Path(__file__).resolve().parent / "web"

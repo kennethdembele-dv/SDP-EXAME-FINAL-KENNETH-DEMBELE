@@ -1,9 +1,13 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsExchange;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManagerFactory;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
@@ -17,6 +21,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,10 +74,25 @@ public class BancoParceiro {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, senha);
         SSLContext tls = SSLContext.getInstance("TLS");
-        tls.init(kmf.getKeyManagers(), null, null);
+        KeyStore confianca = KeyStore.getInstance(KeyStore.getDefaultType());
+        confianca.load(null, null);
+        try (InputStream in = Files.newInputStream(Path.of("/run/secrets/ca.crt"))) {
+            confianca.setCertificateEntry("laboratorio", CertificateFactory.getInstance("X.509").generateCertificate(in));
+        }
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(confianca);
+        tls.init(kmf.getKeyManagers(), tmf.getTrustManagers(), null);
 
         HttpsServer servidor = HttpsServer.create(new InetSocketAddress(porta), 0);
-        servidor.setHttpsConfigurator(new HttpsConfigurator(tls));
+        servidor.setHttpsConfigurator(new HttpsConfigurator(tls) {
+            @Override public void configure(HttpsParameters pedido) {
+                var parametros = tls.getDefaultSSLParameters();
+                parametros.setProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
+                // /saude é público. As rotas de negócio exigem a identidade TLS autorizada.
+                parametros.setWantClientAuth(true);
+                pedido.setSSLParameters(parametros);
+            }
+        });
         servidor.createContext("/saude", t -> responder(t, 200, "<saude><estado>ok</estado><registos>" + registos.size() + "</registos></saude>"));
         servidor.createContext("/legado/confirmacoes", BancoParceiro::confirmar);
         servidor.createContext("/legado/transferencias/", BancoParceiro::consultar);
@@ -81,7 +102,26 @@ public class BancoParceiro {
                 + "; " + registos.size() + " registo(s) carregado(s)");
     }
 
+    static boolean autorizar(HttpExchange t, String... identidades) throws IOException {
+        try {
+            var cert = (X509Certificate) ((HttpsExchange) t).getSSLSession().getPeerCertificates()[0];
+            var nomes = cert.getSubjectAlternativeNames();
+            if (nomes != null) {
+                for (var nome : nomes) {
+                    if (Integer.valueOf(2).equals(nome.get(0)) && List.of(identidades).contains(nome.get(1))) {
+                        return true;
+                    }
+                }
+            }
+        } catch (SSLPeerUnverifiedException | java.security.cert.CertificateParsingException e) {
+            // Sem certificado verificável, a rota de negócio responde com 403.
+        }
+        erro(t, 403, "SERVICO_NAO_AUTORIZADO", "certificado de cliente autorizado requerido");
+        return false;
+    }
+
     static void confirmar(HttpExchange t) throws IOException {
+        if (!autorizar(t, "coordenador")) return;
         try {
             if (!"POST".equals(t.getRequestMethod())) { erro(t, 405, "METODO", "use POST"); return; }
             byte[] corpo = t.getRequestBody().readNBytes(MAXIMO_BYTES + 1);
@@ -116,6 +156,8 @@ public class BancoParceiro {
     }
 
     static void consultar(HttpExchange t) throws IOException {
+        if (!autorizar(t, "api-1", "api-2")) return;
+        if (!"GET".equals(t.getRequestMethod())) { erro(t, 405, "METODO", "use GET"); return; }
         String id = t.getRequestURI().getPath().substring("/legado/transferencias/".length());
         if (!REGRAS.get("id").matcher(id).matches()) { erro(t, 400, "DADOS_INVALIDOS", "id invalido"); return; }
         Map<String, String> r = registos.get(id);

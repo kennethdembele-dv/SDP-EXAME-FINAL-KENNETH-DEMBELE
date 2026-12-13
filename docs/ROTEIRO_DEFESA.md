@@ -21,7 +21,7 @@ docker compose exec db-america psql -U postgres -p 5434 -d globalscale -c "SELEC
 # Registo do coordenador
 docker compose exec db-coordenador psql -U postgres -p 5435 -d globalscale \
   -c "SELECT left(id::text,8) id, estado, decisao, codigo_erro, parceiro_estado FROM transferencias ORDER BY criada_em DESC LIMIT 5"
-# Soma de todos os saldos (deve ser sempre 10600.00)
+# Soma nos dois nós depois de a transferência resolver (10600.00 EUR em conjunto).
 docker compose exec db-europa  psql -U postgres -p 5433 -d globalscale -tAc "SELECT sum(saldo_centimos) FROM contas"
 docker compose exec db-america psql -U postgres -p 5434 -d globalscale -tAc "SELECT sum(saldo_centimos) FROM contas"
 ```
@@ -38,7 +38,14 @@ volta). Todas as demonstracoes abaixo podem ser feitas pela vista **Transferir**
 docker compose ps
 docker network inspect global-scale_interna --format "{{range .Containers}}{{.IPv4Address}} {{.Name}}{{println}}{{end}}"
 docker compose exec api-1 getent hosts db-europa db-america coordenador nfs
+docker compose exec -T db-europa date -u
+docker compose exec -T db-america date -u
 ```
+
+Os dois contentores partilham o relógio do kernel Linux do Docker. Para registar a
+sincronização do anfitrião, consultar `timedatectl status` no Linux ou
+`w32tm /query /status` no Windows. As datas dos contentores, por si sós, demonstram
+a hora em UTC. O estado do serviço de tempo do anfitrião é a evidência de sincronização.
 
 Mostrar no PostgreSQL que as ligacoes usam TLS e explicar o `pg_hba.conf` (`hostnossl ... reject`):
 
@@ -133,6 +140,10 @@ o bruno recebe 403 ao tentar usar a conta da ana, e com o servico `auth` parado 
 aceitar tokens validos (validacao local).
 
 ## 7. DFS e Java (2 min)
+
+O cenário `python testes/cenarios.py 12` inclui dois extractos simultâneos da mesma
+conta pela api-1. Ambos devem devolver HTTP 201 com nomes distintos. A api-2 lê os
+dois CSV e o cenário valida o seu conteúdo.
 
 ```sh
 gs -u ana -p Ana#2026 auditoria <id>                       # eventos de api-1 e do coordenador no NFS

@@ -13,8 +13,12 @@ independente da API, e no fim verifica-se em todo o sistema:
 """
 import base64
 import concurrent.futures as cf
+import csv
 import datetime as dt
+import io
+import hashlib
 import json
+import ssl
 import subprocess
 import sys
 import threading
@@ -40,14 +44,14 @@ from comum import assinatura  # noqa: E402
 os.environ.setdefault("GS_APIS", f"https://{os.environ.get('GS_HOST', 'localhost')}:8001,"
                                  f"https://{os.environ.get('GS_HOST', 'localhost')}:8002")
 
-EVID = RAIZ / "evidencias"
+EVID = Path(os.environ.get("GS_EVIDENCIAS", RAIZ / "evidencias"))
 CA = str(RAIZ / "segredos" / "ca.crt")
 # GS_MOSTRAR=1: mostra tambem no ecra os blocos de evidencia (estados, diarios, saldos), para as capturas.
 MOSTRAR = os.environ.get("GS_MOSTRAR") == "1"
 HOST = os.environ.get("GS_HOST", "localhost")
-API1, API2 = f"https://{HOST}:8001", f"https://{HOST}:8002"
-COORD = f"https://{HOST}:8100"
-PARCEIRO = f"https://{HOST}:8200"
+API1, API2 = os.environ["GS_APIS"].split(",")
+COORD = os.environ.get("GS_COORD", f"https://{HOST}:8100")
+PARCEIRO = os.environ.get("GS_PARCEIRO", f"https://{HOST}:8200")
 SENHAS = {"ana": "Ana#2026", "bruno": "Bruno#2026", "carlos": "Carlos#2026", "diana": "Diana#2026"}
 ENV = dict(l.split("=", 1) for l in (RAIZ / ".env").read_text(encoding="utf-8").splitlines()
            if "=" in l and not l.startswith("#"))
@@ -135,9 +139,9 @@ def esperar(condicao, timeout=60, intervalo=1.0, descricao="condicao"):
     raise TimeoutError(f"tempo esgotado a esperar: {descricao}")
 
 
-def esperar_saudavel(servico: str, timeout=120):
+def esperar_saudavel(servico: str, timeout=120, executar=compose):
     def ok():
-        return '"Health":"healthy"' in compose("ps", "--format", "json", servico).replace(" ", "")
+        return '"Health":"healthy"' in executar("ps", "--format", "json", servico).replace(" ", "")
     esperar(ok, timeout, 2, f"{servico} saudavel")
 
 
@@ -529,7 +533,7 @@ def c05_falha_preparacao():
                  ra.status_code == 503 and corpo_a["estado"] == "ABORTADA" and corpo_a["codigo_erro"] == "NO_INDISPONIVEL")
     parts = {p["no"]: p["estado"] for p in corpo_a["participantes"]}
     ev.verificar(f"(a) nenhum participante preparou (europa {parts.get('europa')}, america {parts.get('america')})",
-                 parts.get("europa") == "NAO_PREPARADO" and parts.get("america") == "POR_PREPARAR")
+                 parts.get("europa") == "NAO_PREPARADO" and parts.get("america") == "DESFEITO")
     ev.verificar("(a) America sem transaccao preparada e US-2001 sem alteracao",
                  psql("db-america", 5434, "SELECT count(*) FROM pg_prepared_xacts")[0][0] == "0" and
                  int(psql("db-america", 5434, "SELECT saldo_centimos FROM contas WHERE id='US-2001'")[0][0]) == antes["US-2001"])
@@ -891,7 +895,18 @@ def c11_java():
     ev.verificar("montante no Java igual ao do coordenador",
                  r.json()["registo"]["montanteCentimos"] == str(est["montante_centimos"]))
 
-    ev.passo("XML invalido enviado directamente ao Java")
+    ev.passo("Autenticação do cliente TLS e validação do XML")
+    url_confirmacao = f"{PARCEIRO}/legado/confirmacoes"
+    url_consulta = f"{PARCEIRO}/legado/transferencias/{tid}"
+    sem_certificado = httpx.post(url_confirmacao, content=b"<confirmacaoTransferencia/>", verify=CA)
+    consulta_anonima = httpx.get(url_consulta, verify=CA)
+    ev.verificar("confirmacao e consulta sem certificado do cliente: HTTP 403",
+                 sem_certificado.status_code == consulta_anonima.status_code == 403)
+    tls_coordenador = ssl.create_default_context(cafile=CA)
+    tls_coordenador.load_cert_chain(RAIZ / "segredos/coordenador.crt", RAIZ / "segredos/coordenador.key")
+    consulta_coord = httpx.get(url_consulta, verify=tls_coordenador)
+    ev.verificar("certificado valido com identidade errada para consulta: HTTP 403",
+                 consulta_coord.status_code == 403)
     invalidos = {
         "montante negativo": f'<confirmacaoTransferencia versao="1"><id>{uuid.uuid4()}</id><contaOrigem>EU-1001</contaOrigem>'
                              '<contaDestino>US-2001</contaDestino><montanteCentimos>-5</montanteCentimos><moeda>EUR</moeda>'
@@ -900,12 +915,12 @@ def c11_java():
                                     '<montanteCentimos>5</montanteCentimos><moeda>EUR</moeda>'
                                     '<concluidaEm>2026-11-19T10:00:00Z</concluidaEm></confirmacaoTransferencia>',
         "XML mal formado": "<confirmacaoTransferencia><id>",
-        "DTD com entidade externa (XXE)": '<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
+        "DTD no documento": '<!DOCTYPE confirmacaoTransferencia><confirmacaoTransferencia/>',
                                           '<confirmacaoTransferencia versao="1"><id>&x;</id></confirmacaoTransferencia>',
     }
     texto = []
     for nome, xml in invalidos.items():
-        rr = httpx.post(f"{PARCEIRO}/legado/confirmacoes", content=xml.encode(), verify=CA,
+        rr = httpx.post(url_confirmacao, content=xml.encode(), verify=tls_coordenador,
                         headers={"Content-Type": "application/xml"})
         texto.append(f"--- {nome}: HTTP {rr.status_code}\n{rr.text}")
         ev.verificar(f"{nome}: HTTP 400 com <erro>", rr.status_code == 400 and "<erro>" in rr.text)
@@ -929,29 +944,63 @@ def c11_java():
     return ev
 
 
-def c12_dfs():
+def c12_dfs(servidor_nfs=None, executar=compose):
+    servidor_nfs = servidor_nfs or os.environ.get("GS_NFS", "172.30.2.40")
     ev = Evidencia(12, "dfs_nfs", "Escrita e leitura dos ficheiros partilhados (NFS)",
                    "api-1 escreve um relatorio no NFS e api-2 le-o; os eventos de auditoria de varios servicos "
                    "ficam no mesmo DFS; com o NFS em baixo os eventos ficam em espera e sao publicados depois.",
                    "Com dois PCs, o servidor NFS esta no PC A e o api-2 do PC B monta-o pela rede.")
     montagens = []
     for s in ("api-1", "api-2", "coordenador"):
-        montagens.append(f"{s}: " + compose("exec", "-T", s, "sh", "-c", "grep ' /mnt/dfs ' /proc/mounts"))
+        montagens.append(f"{s}: " + executar("exec", "-T", s, "sh", "-c", "grep ' /mnt/dfs ' /proc/mounts"))
     ev.bloco("Montagens de /mnt/dfs (/proc/mounts)", "\n".join(montagens))
-    ev.verificar("os tres servicos montam /mnt/dfs por nfs4 a partir de 172.30.2.40",
-                 all(" nfs4 " in m and "172.30.2.40" in m for m in montagens))
+    ev.verificar(f"os tres servicos montam {servidor_nfs}:/dfs em /mnt/dfs por nfs4",
+                 all(":/dfs /mnt/dfs nfs4 " in m and f"addr={servidor_nfs}" in m.split()[4].split(",")
+                     for m in montagens))
     ana1, ana2 = cliente("ana", [API1]), cliente("ana", [API2])
     ev.passo("api-1: POST /api/v1/relatorios/extracto (EU-1001)")
     r = ana1.pedido("POST", "/api/v1/relatorios/extracto", json={"conta": "EU-1001"})
     nome = r.json()["nome"]
     ev.passo(f"api-2: GET /api/v1/relatorios/{nome}")
     lido = ana2.pedido("GET", f"/api/v1/relatorios/{nome}")
-    no_servidor = compose("exec", "-T", "nfs", "ls", "-l", "/exports/dfs/relatorios")
+    no_servidor = executar("exec", "-T", "nfs", "ls", "-l", "/exports/dfs/relatorios")
     ev.bloco("Relatorio escrito por api-1 e lido por api-2", f"{r.json()}\n\nlido por {lido.headers.get('X-Lido-Por')}:\n"
              + lido.text[:600] + f"\n\nNo disco do servidor NFS:\n{no_servidor}")
     ev.verificar("escrito por api-1 e lido por api-2 (transparencia de localizacao)",
                  r.json()["escrito_por"] == "api-1" and lido.headers.get("X-Lido-Por") == "api-2" and "EU-1001" in lido.text)
     ev.verificar("o ficheiro esta no disco do servidor NFS", nome in no_servidor)
+    ev.passo("Dois pedidos simultaneos de extracto da mesma conta pela api-1")
+    escritores = [cliente("ana", [API1]) for _ in range(2)]
+    barreira = threading.Barrier(len(escritores))
+
+    def escrever(escritor):
+        barreira.wait(timeout=10)
+        return escritor.pedido("POST", "/api/v1/relatorios/extracto", json={"conta": "EU-1001"})
+
+    with cf.ThreadPoolExecutor(max_workers=len(escritores)) as executor:
+        gravados = list(executor.map(escrever, escritores))
+        nomes = [resposta.json().get("nome") for resposta in gravados if resposta.status_code == 201]
+        ev.verificar("os dois pedidos simultaneos pela api-1 criam nomes distintos",
+                     len(nomes) == 2 and len(set(nomes)) == 2)
+        ev.passo("api-2 le os extractos em paralelo e valida o CSV completo")
+        leitores = [cliente("ana", [API2]) for _ in nomes]
+        leituras = list(executor.map(
+            lambda leitor, nome: leitor.pedido("GET", f"/api/v1/relatorios/{nome}"), leitores, nomes,
+        ))
+    ev.bloco("Resultado de gravacao e leitura concorrentes", {
+        "escritas": [resposta.status_code for resposta in gravados],
+        "nomes": nomes,
+        "leituras": [resposta.status_code for resposta in leituras],
+        "lido_por": [resposta.headers.get("X-Lido-Por") for resposta in leituras],
+        "csv": [resposta.text for resposta in leituras],
+        "sha256_http": [hashlib.sha256(resposta.content).hexdigest() for resposta in leituras],
+    })
+    tabelas = [list(csv.reader(io.StringIO(resposta.text))) for resposta in leituras]
+    ev.verificar("a api-2 le os dois CSV completos e iguais",
+                 len(tabelas) == 2 and tabelas[0] == tabelas[1]
+                 and len(tabelas[0]) >= 4 and tabelas[0][1][0:1] == ["EU-1001"]
+                 and all(resposta.status_code == 200 and resposta.headers.get("X-Lido-Por") == "api-2"
+                         for resposta in leituras))
     if "tid_c01" in CONTEXTO:
         aud = ana2.pedido("GET", f"/api/v1/transferencias/{CONTEXTO['tid_c01']}/auditoria").json()
         ev.bloco("Auditoria da transferencia do cenario 1, lida por api-2",
@@ -961,7 +1010,7 @@ def c12_dfs():
                      {"api-1", "coordenador"} <= {e["servico"] for e in aud["eventos"]})
         ev.verificar("cada evento tem id da transferencia, data UTC, servico e resultado",
                      all({"transferencia_id", "data_utc", "servico", "resultado"} <= set(e) for e in aud["eventos"]))
-    contagem = compose("exec", "-T", "nfs", "sh", "-c",
+    contagem = executar("exec", "-T", "nfs", "sh", "-c",
                        "echo ficheiros: $(find /exports/dfs/auditoria -name '*.json' | wc -l); "
                        "echo temporarios: $(find /exports/dfs/auditoria -name '.*.tmp' | wc -l); "
                        "for s in api-1 api-2 coordenador; do echo $s: $(find /exports/dfs/auditoria -name \"*_${s}_*\" | wc -l); done")
@@ -969,19 +1018,19 @@ def c12_dfs():
     ev.verificar("nenhum ficheiro incompleto (.tmp) no DFS", "temporarios: 0" in contagem)
 
     ev.passo("Falha do DFS: docker compose stop nfs; nova transferencia")
-    compose("stop", "nfs")
+    executar("stop", "nfs")
     r2 = ana1.transferir("EU-1001", "US-2002", "3.00")
     tid2 = r2.json()["id"]
     time.sleep(3)
-    espera = compose("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l")
+    espera = executar("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l")
     ev.verificar("com o NFS em baixo a transferencia conclui (HTTP 201)", r2.status_code == 201)
     ev.verificar(f"eventos guardados na pasta de espera local do coordenador ({espera})", int(espera.split()[-1]) > 0)
     ev.passo("docker compose start nfs; esperar que os eventos sejam publicados")
-    compose("start", "nfs")
-    esperar_saudavel("nfs")
-    esperar(lambda: compose("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l").split()[-1] == "0",
+    executar("start", "nfs")
+    esperar_saudavel("nfs", executar=executar)
+    esperar(lambda: executar("exec", "-T", "coordenador", "sh", "-c", "ls /var/spool/gs-auditoria | wc -l").split()[-1] == "0",
             120, 3, "pasta de espera vazia")
-    publicados = compose("exec", "-T", "nfs", "sh", "-c", f"ls /exports/dfs/auditoria/*/ | grep {tid2}")
+    publicados = executar("exec", "-T", "nfs", "sh", "-c", f"ls /exports/dfs/auditoria/*/ | grep {tid2}")
     ev.bloco("Eventos da transferencia feita com o NFS em baixo, ja no DFS", publicados)
     ev.verificar("os eventos foram publicados no DFS depois de o NFS voltar", "coordenador_CONCLUIDA" in publicados)
     return ev

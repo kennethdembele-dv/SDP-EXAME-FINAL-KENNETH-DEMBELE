@@ -1,0 +1,22 @@
+﻿2026-12-05T22:28:32.0782702+02:00
+gs-rev-b-banco-parceiro-1 Up About a minute (healthy)
+gs-rev-b-api-2-1 Up About a minute (healthy)
+gs-rev-b-db-america-1 Up About a minute (healthy)
+gs-rev-a-coordenador-1 Up 2 minutes (healthy)
+gs-rev-a-api-1-1 Up 2 minutes (healthy)
+gs-rev-a-auth-1 Up 2 minutes (healthy)
+gs-rev-a-db-europa-1 Up 2 minutes (healthy)
+gs-rev-a-db-coordenador-1 Up 2 minutes (healthy)
+gs-rev-a-nfs-1 Up 39 seconds (healthy)
+488 455 8:1 /docker/volumes/gs-rev-a_nfs-exportacao/_data /exports/dfs rw,relatime master:1 - ext4 /dev/sda1 rw,discard,noauto_da_alloc
+/gs-rev-a-coordenador-1 gs-rev-a_dfs /mnt/dfs
+/gs-rev-a-coordenador-1 gs-rev-a_espera-coordenador /var/spool/gs-auditoria
+/gs-rev-a-api-1-1 gs-rev-a_dfs /mnt/dfs
+/gs-rev-a-api-1-1 gs-rev-a_espera-api-1 /var/spool/gs-auditoria
+/gs-rev-a-db-europa-1 gs-rev-a_dados-europa /var/lib/postgresql/data
+/gs-rev-a-db-coordenador-1 gs-rev-a_dados-coordenador /var/lib/postgresql/data
+/gs-rev-a-nfs-1 gs-rev-a_nfs-exportacao /exports/dfs
+/gs-rev-b-banco-parceiro-1 gs-rev-b_dados-parceiro /dados
+/gs-rev-b-api-2-1 gs-rev-b_dfs /mnt/dfs
+/gs-rev-b-api-2-1 gs-rev-b_espera-api-2 /var/spool/gs-auditoria
+/gs-rev-b-db-america-1 gs-rev-b_dados-america /var/lib/postgresql/data

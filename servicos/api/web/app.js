@@ -20,8 +20,9 @@ const EXPLICACAO = {
 };
 
 // Duas instancias da API: a que serviu a pagina e a outra (failover no navegador).
-const OUTRA = location.port === "8001" ? location.origin.replace(":8001", ":8002") : location.origin.replace(":8002", ":8001");
-const BASES = [location.origin, OUTRA];
+const outraLocal = new URL(location.origin);
+if (["8001", "8002"].includes(location.port)) outraLocal.port = location.port === "8001" ? "8002" : "8001";
+const BASES = [...new Set([location.origin, window.GS_API_ALTERNATIVA || outraLocal.origin])];
 let base = BASES[0];
 const estado = { token: null, contas: [], ultimaOrdem: null, transferencias: [] };
 const temporizadores = {};
@@ -91,12 +92,56 @@ function mensagemErro(r) {
 // ------------------------------------------------------------------ entrada e sessao
 async function entrar(utilizador, senha) {
   E("e-erro").textContent = "";
+  E("e-submit").disabled = true;
   try {
     const r = await api("POST", "/api/v1/autenticacao/token", { utilizador, palavra_passe: senha });
     if (!r.ok) { E("e-erro").textContent = mensagemErro(r); return; }
+    E("form-entrada").reset();
+    E("e-cadastrado").hidden = true;
     iniciarSessao(r.dados.access_token);
   } catch (e) {
     E("e-erro").textContent = e.message;
+  } finally {
+    E("e-submit").disabled = false;
+  }
+}
+
+function mostrarAcesso(cadastro) {
+  E("painel-cadastro").hidden = !cadastro;
+  E("painel-entrada").hidden = cadastro;
+  E("b-cadastro").setAttribute("aria-pressed", String(cadastro));
+  E("b-entrada").setAttribute("aria-pressed", String(!cadastro));
+  E(cadastro ? "cad-nome" : "e-utilizador").focus();
+}
+
+async function cadastrar() {
+  E("cad-erro").textContent = "";
+  E("cad-submit").disabled = true;
+  try {
+    const r = await api("POST", "/api/v1/autenticacao/cadastro", {
+      nome: E("cad-nome").value,
+      utilizador: E("cad-utilizador").value,
+      regiao: E("cad-regiao").value,
+      palavra_passe: E("cad-senha").value,
+    });
+    if (!r.ok) {
+      E("cad-erro").textContent = mensagemErro(r);
+      return;
+    }
+    const cliente = r.dados;
+    E("form-cadastro").reset();
+    E("cad-sufixo").textContent = ".eu";
+    E("e-erro").textContent = "";
+    E("e-utilizador").value = cliente.utilizador;
+    E("e-senha").value = "";
+    E("e-cadastrado").textContent = `Conta ${cliente.conta} criada. Entre como ${cliente.utilizador}.`;
+    E("e-cadastrado").hidden = false;
+    mostrarAcesso(false);
+    E("e-senha").focus();
+  } catch (e) {
+    E("cad-erro").textContent = e.message;
+  } finally {
+    E("cad-submit").disabled = false;
   }
 }
 
@@ -106,6 +151,7 @@ function iniciarSessao(token) {
   guardar("gs-token", token);
   const c = estado.jwt.carga;
   E("u-nome").textContent = c.nome || c.sub;
+  E("p-saudacao").textContent = `Olá, ${(c.nome || c.sub).split(" ")[0]}`;
   E("u-regiao").textContent = c.regiao === "EU" ? "Região Europa" : "Região América";
   E("u-avatar").textContent = (c.nome || c.sub || "?").slice(0, 1).toUpperCase();
   E("entrada").hidden = true;
@@ -126,6 +172,17 @@ function actualizarValidade() {
 function sair(motivo) {
   estado.token = null;
   estado.jwt = null;
+  estado.contas = [];
+  estado.transferencias = [];
+  estado.ultimaOrdem = null;
+  estado.ultimoHttp = null;
+  estado.contaHistorico = null;
+  E("form-transf").reset();
+  E("b-repetir").disabled = true;
+  E("t-linha").textContent = "Faça uma transferência para ver o protocolo 2PC passo a passo.";
+  E("c-historico-cartao").hidden = true;
+  E("r-conteudo").textContent = "Escolha um relatório.";
+  E("j-ordem").textContent = "Faça uma transferência para ver o resumo SHA-256 da ordem assinada.";
   guardar("gs-token", null);
   Object.keys(temporizadores).forEach((k) => { clearInterval(temporizadores[k]); clearTimeout(temporizadores[k]); });
   E("app").hidden = true;
@@ -148,6 +205,7 @@ function irPara(nome) {
   document.querySelectorAll("#menu a").forEach((a) => a.classList.toggle("activo", a.dataset.vista === nome));
   E("titulo-vista").textContent = VISTAS[nome][0];
   document.querySelector(".lateral").classList.remove("aberta");
+  E("b-menu").setAttribute("aria-expanded", "false");
   clearInterval(temporizadores.monitor);
   clearInterval(temporizadores.sistema);
   VISTAS[nome][1]();
@@ -156,17 +214,21 @@ function irPara(nome) {
 // ------------------------------------------------------------------ painel
 async function obterContas() {
   const r = await api("GET", "/api/v1/contas");
-  if (r.ok) estado.contas = r.dados.contas;
+  if (!r.ok) throw new Error(mensagemErro(r));
+  estado.contas = r.dados.contas;
   return estado.contas;
 }
 
 async function carregarPainel() {
   try {
     const [contas, rt] = await Promise.all([obterContas(), api("GET", "/api/v1/transferencias")]);
-    const lista = rt.ok ? rt.dados.transferencias : [];
+    if (!rt.ok) throw new Error(mensagemErro(rt));
+    const lista = rt.dados.transferencias;
     estado.transferencias = lista;
     E("k-saldo").textContent = eur(contas.reduce((s, c) => s + c.saldo_centimos, 0));
-    E("k-contas").textContent = `${contas.length} conta(s) no nó ${contas[0] ? NOMES_NO[contas[0].no] : "—"}`;
+    E("k-contas").textContent = contas.length
+      ? `${contas.length} ${contas.length === 1 ? "conta" : "contas"} · ${NOMES_NO[contas[0].no]}`
+      : "Nenhuma conta disponível";
     E("k-concluidas").textContent = lista.filter((t) => t.estado === "CONCLUIDA").length;
     E("k-pendentes").textContent = lista.filter((t) => !TERMINAIS.includes(t.estado)).length;
     E("k-abortadas").textContent = lista.filter((t) => t.estado === "ABORTADA").length;
@@ -455,7 +517,7 @@ async function carregarSistema() {
 
 // ------------------------------------------------------------------ seguranca
 function carregarSeguranca() {
-  const partes = estado.token.split(".");
+  const partes = estado.token.split(".").map((parte) => `${parte.slice(0, 12)}…`);
   E("j-partes").innerHTML = `<span class="h">${esc(partes[0])}</span>.<span class="c">${esc(partes[1])}</span>.<span class="s">${esc(partes[2])}</span>`;
   const { cabecalho, carga } = estado.jwt;
   const linhas = { ...Object.fromEntries(Object.entries(cabecalho).map(([k, v]) => [`header.${k}`, v])), ...carga };
@@ -475,11 +537,18 @@ function carregarSeguranca() {
 // ------------------------------------------------------------------ eventos
 document.addEventListener("DOMContentLoaded", () => {
   E("form-entrada").addEventListener("submit", (ev) => { ev.preventDefault(); entrar(E("e-utilizador").value.trim(), E("e-senha").value); });
-  document.querySelectorAll(".demo-lista button").forEach((b) => b.addEventListener("click", () => {
-    E("e-utilizador").value = b.dataset.u; E("e-senha").value = b.dataset.p; entrar(b.dataset.u, b.dataset.p);
-  }));
+  E("b-entrada").addEventListener("click", () => mostrarAcesso(false));
+  E("b-cadastro").addEventListener("click", () => mostrarAcesso(true));
+  E("cad-regiao").addEventListener("change", () => {
+    E("cad-sufixo").textContent = E("cad-regiao").value === "EU" ? ".eu" : ".us";
+  });
+  E("form-cadastro").addEventListener("submit", (ev) => { ev.preventDefault(); cadastrar(); });
   E("b-sair").addEventListener("click", () => sair());
-  E("b-menu").addEventListener("click", () => document.querySelector(".lateral").classList.toggle("aberta"));
+  E("b-menu").addEventListener("click", () => {
+    const aberto = document.querySelector(".lateral").classList.toggle("aberta");
+    E("b-menu").setAttribute("aria-expanded", String(aberto));
+  });
+  E("b-trocar").hidden = BASES.length < 2;
   window.addEventListener("hashchange", () => estado.token && irPara(location.hash.slice(1)));
   E("form-transf").addEventListener("submit", (ev) => { ev.preventDefault(); enviarTransferencia(false); });
   E("b-repetir").addEventListener("click", () => enviarTransferencia(true));
