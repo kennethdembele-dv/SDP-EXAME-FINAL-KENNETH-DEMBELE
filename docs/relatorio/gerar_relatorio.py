@@ -708,7 +708,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
              "em objectos que comunicam através de um Object Request Broker (ORB). O CORBA é a sua concretização: uma "
              "arquitectura aberta e independente de fabricantes para interoperabilidade entre sistemas diferentes, em "
              "que o ORB é o mecanismo básico pelo qual os objectos fazem pedidos de forma transparente a outros "
-             "objectos, locais ou remotos (Object Management Group, 2021). A versão mais recente da especificação é a 3.4 (2021) (Object Management Group, 2021). As "
+             "objectos, locais ou remotos (Object Management Group, 2021). As "
              "interfaces são descritas numa linguagem neutra (IDL), compilada para stubs e skeletons em cada "
              "linguagem, e a OMA acrescenta serviços de objectos comuns (nomes, eventos, transacções, segurança).")
     tabela(doc, "Conceitos OMG/OMA e mecanismos do protótipo", ["Conceito OMA/CORBA", "Equivalente no Global-Scale", "Diferença"], [
@@ -996,7 +996,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["TLS nos serviços Web e na BD", "comum/servidor.py, bd/pg_hba.conf, comum/bd.py", "Cenário 0"],
         ["Nó emissor de tokens e validação independente", "autenticacao/main.py, comum/tokens.py", "Cenário 9"],
         ["Assinaturas/hashes nas mensagens", "comum/assinatura.py", "Cenário 10"],
-        ["Cifragem em repouso", "docker-compose.cifrado.yml, scripts/compose-cifrado.sh", "Configuração e ensaio LUKS (anexo B)"],
+        ["Cifragem em repouso", "docker-compose.cifrado.yml, scripts/compose-cifrado.sh", "Revisão: validacao-20261213/101_luks_integrado.md"],
         ["Credenciais geradas localmente", ".gitignore, .env.example, seguranca/gerar_materiais.py", "Conteúdo do pacote revisto"],
         ["Código, Compose e README", "Repositório de origem e pacote revisto", "Anexo A"],
         ["Demonstração: derrubar nós", "docs/ROTEIRO_DEFESA.md, testes/lab.py", "Cenários 5 a 8, 11, 12"],
@@ -1095,6 +1095,7 @@ async def decidir(tid, decisao):                                  # gravada ANTE
         ["DFS concorrente, revisão de 5 de Dezembro", "windows-20261205/12_dfs_nfs.md"],
         ["Simulação com dois projectos Compose", "13_ensaio_dois_pcs.md"],
         ["Cadastro e janela crítica do 2PC, revisão de 13 de Dezembro", "validacao-20261213/14_cadastro_recuperacao.md, 117_recuperacao_coordenador.log e 118_recuperacao_completa.md"],
+        ["LUKS2 e persistência após reabertura", "validacao-20261213/101_luks_integrado.md"],
         ["Dois computadores físicos, prova prevista", "Roteiro em docs/DOIS_COMPUTADORES.md"],
         ["Verificação global e instalação limpa", "99_invariantes.md, REPRODUCAO_LIMPA.md"],
         ["Validações efectuadas na revisão", "REVISAO.md, validacao-20261213/RESUMO_VALIDACAO.md"],

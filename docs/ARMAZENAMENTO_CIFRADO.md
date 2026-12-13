@@ -91,3 +91,7 @@ com `Get-BitLockerVolume` e documenta a correspondência entre o disco virtual e
 
 O ensaio registado em [REVISAO.md](../evidencias/REVISAO.md) valida separadamente a configuração
 dos volumes e o ciclo de cifragem e recuperação numa imagem LUKS em espaço de utilizador.
+
+## Ensaio integrado em LUKS2
+
+A revisão de 13 de Dezembro gravou dados da aplicação numa montagem ext4 sobre LUKS2 na máquina virtual Linux do Docker Desktop. Após fechar e reabrir a unidade, a API 2 recuperou a ordem, a referência do parceiro e o extracto com o mesmo SHA-256. [Montagem, volumes e resultados da verificação](../evidencias/validacao-20261213/101_luks_integrado.md).

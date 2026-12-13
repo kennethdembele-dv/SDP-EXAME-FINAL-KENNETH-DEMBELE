@@ -1,0 +1,9 @@
+{
+  "id": "a9c6ba6d-5972-4ed4-bc5e-d789ce7f9faf",
+  "estado": "CONCLUIDA",
+  "montante": "1.25",
+  "parceiro": "BP-000001",
+  "extracto": "EU-1001_20261213T134942Z_f5cb9199e627404ba5bb9664feb67e60_api-1.csv",
+  "lido_por": "api-2",
+  "sha256_csv": "de2346df3b576132d27ab351500c16488bcc07726b0394ade563a3e029198cc7"
+}

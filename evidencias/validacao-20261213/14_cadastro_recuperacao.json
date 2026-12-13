@@ -1,0 +1,62 @@
+{
+  "cenario": 14,
+  "titulo": "Cadastro regional e recuperação da preparação incerta",
+  "passou": false,
+  "passos": [
+    "`15:32:00` Cadastrar o mesmo identificador em paralelo nas duas APIs e abrir um cliente na América",
+    "`15:32:40` Provisionar 50,00 EUR via SQL administrativo, exclusivamente neste ensaio",
+    "`15:32:46` Pausar após o PREPARE regional e antes de gravar PREPARADO; derrubar o coordenador"
+  ],
+  "verificacoes": [
+    [
+      "cadastro concorrente: um HTTP 201 e um HTTP 409",
+      true
+    ],
+    [
+      "a região faz parte do login",
+      true
+    ],
+    [
+      "EU: fragmento correcto, saldo zero e hash scrypt",
+      true
+    ],
+    [
+      "US: fragmento correcto, saldo zero e hash scrypt",
+      true
+    ],
+    [
+      "HTTP 422 para região inválida, sem devolver palavra-passe",
+      true
+    ],
+    [
+      "login na API 1, sessão aceite pela API 2 e acesso só à própria conta",
+      true
+    ],
+    [
+      "saldo de outro titular protegido",
+      true
+    ],
+    [
+      "GID presente no PostgreSQL e sem decisão durável no coordenador",
+      true
+    ],
+    [
+      "o cenário percorreu todos os passos",
+      false
+    ]
+  ],
+  "dados": {
+    "saldos": {
+      "Antes": {
+        "EU-3006": 5000,
+        "US-3001": 0
+      }
+    }
+  },
+  "blocos": {
+    "Estados HTTP do cadastro concorrente": "[\n  409,\n  201\n]",
+    "Identidades e contas criadas": "[\n  {\n    \"utilizador\": \"ensaio-bf552e39.eu\",\n    \"nome\": \"Cliente de ensaio\",\n    \"regiao\": \"EU\",\n    \"conta\": \"EU-3006\",\n    \"moeda\": \"EUR\",\n    \"saldo_centimos\": 0\n  },\n  {\n    \"utilizador\": \"ensaio-bf552e39.us\",\n    \"nome\": \"Cliente de ensaio\",\n    \"regiao\": \"US\",\n    \"conta\": \"US-3001\",\n    \"moeda\": \"EUR\",\n    \"saldo_centimos\": 0\n  }\n]",
+    "Estado observado imediatamente antes da queda": "{\n  \"estado\": \"INICIADA\",\n  \"decisao\": null,\n  \"codigo_erro\": null,\n  \"parceiro\": \"NAO_APLICAVEL\",\n  \"participantes\": {\n    \"europa\": \"A_PREPARAR\",\n    \"america\": \"POR_PREPARAR\"\n  },\n  \"pg_prepared_xacts_europa\": [\n    \"gs-0977f863-2ae9-4e89-9453-72ec13e57738-europa\"\n  ]\n}",
+    "Resposta ao pedido durante a queda": "{\n  \"HTTP\": 504\n}"
+  }
+}
