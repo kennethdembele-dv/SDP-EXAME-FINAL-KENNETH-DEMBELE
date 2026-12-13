@@ -413,7 +413,8 @@ def ensaiar_interoperabilidade(pedido: PedidoEnsaioXML):
         raiz.remove(raiz.find("moeda"))
         xml = ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
     try:
-        resposta = parceiro.post("/legado/validacao", content=xml, headers={"Content-Type": "application/xml"})
+        resposta = parceiro.post("/legado/validacao", content=xml, headers={"Content-Type": "application/xml"},
+                                 timeout=httpx.Timeout(20, connect=12))
     except httpx.TransportError as e:
         raise HTTPException(503, "Banco parceiro indisponível para o ensaio.") from e
     if resposta.status_code not in (200, 400) or not resposta.headers.get("Content-Type", "").startswith("application/xml"):
